@@ -127,3 +127,10 @@ CREATE TABLE IF NOT EXISTS gst_irp_registrations (
  irn text UNIQUE, ack_no text, ack_date text, signed_invoice text, signed_qr text,
  registered_pdf bytea, error text, updated_at timestamptz NOT NULL DEFAULT now()
 );
+CREATE TABLE IF NOT EXISTS patient_profiles (
+ patient_id uuid PRIMARY KEY REFERENCES accounts(id),
+ birth_date date,
+ blood_group text,
+ allergies jsonb NOT NULL DEFAULT '[]'::jsonb CHECK(jsonb_typeof(allergies)='array'),
+ updated_at timestamptz NOT NULL DEFAULT now()
+);

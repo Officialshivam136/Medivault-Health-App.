@@ -21,6 +21,8 @@ test("registration, record persistence and scoped clinician access through NestJ
   await page
     .getByRole("button", { name: "Create account", exact: true })
     .click();
+  await expect(page.getByRole("heading",{name:"Health overview"})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Health snapshot"})).toBeVisible();
   const id = await page.locator(".idcard > div").last().innerText();
   await page.getByRole("button", { name: "Add record" }).click();
   await page.getByLabel("Record title").fill("Synthetic lab result");
@@ -44,6 +46,27 @@ test("registration, record persistence and scoped clinician access through NestJ
       await page.request.get("/api/v1/records/" + recordId + "/document")
     ).body(),
   ).toEqual(png);
+  await page.getByRole("button",{name:"Profile",exact:true}).click();
+  await page.getByLabel("Full name").fill("Updated synthetic patient");
+  await page.getByLabel("Date of birth").fill("1990-05-03");
+  await page.getByLabel("Blood group").selectOption("O+");
+  await page.getByRole("button",{name:"Add allergy"}).click();
+  await page.getByLabel("Allergen").fill("Synthetic allergen");
+  await page.getByLabel("Reaction").fill("Sample rash");
+  await page.getByLabel("Severity").selectOption("Mild");
+  await page.getByRole("button",{name:"Save profile"}).click();
+  await expect(page.getByRole("status")).toHaveText("Profile saved.");
+  await page.reload();
+  await expect(page.getByRole("heading",{name:"Hello, Updated."})).toBeVisible();
+  await expect(page.getByRole("button",{name:/1 Recorded allergies/})).toBeVisible();
+  await page.getByRole("button",{name:"Profile",exact:true}).click();
+  await expect(page.getByLabel("Reaction")).toHaveValue("Sample rash");
+  await expect(page.getByLabel("Date of birth")).toHaveValue("1990-05-03");
+  await expect(page.getByLabel("Blood group")).toHaveValue("O+");
+  await page.getByRole("button",{name:"Remove allergy 1"}).click();
+  await page.getByRole("button",{name:"Save profile"}).click();
+  await expect(page.getByRole("status")).toHaveText("Profile saved.");
+  expect((await(await page.request.get("/api/v1/patients/me/profile")).json()).allergies).toEqual([]);
   await page.getByRole("button", { name: "Medications", exact: true }).click();
   await page.getByRole("button", { name: "Add medication" }).click();
   await page.getByLabel("Medicine name").fill("Synthetic medication");
@@ -110,6 +133,16 @@ test("registration, record persistence and scoped clinician access through NestJ
   });
   expect(excluded.ok()).toBeTruthy();
   const prescriptionId = (await excluded.json()).id;
+  await page.reload();
+  await page.getByRole("button",{name:"Records",exact:true}).click();
+  await page.getByLabel("Search records").fill("clinic");
+  await page.getByLabel("Filter record category").selectOption("Prescription");
+  await expect(page.getByText("Excluded category")).toBeVisible();
+  await expect(page.getByText("Synthetic lab result")).toHaveCount(0);
+  await page.getByLabel("Search records").fill("No match");
+  await expect(page.getByText("No matching records.")).toBeVisible();
+  await page.getByRole("button",{name:"Clear filters"}).click();
+  await expect(page.getByText("Synthetic lab result")).toBeVisible();
   const outside = await page.request.post("/api/v1/records", {
     data: {
       title: "Outside date range",
@@ -141,8 +174,13 @@ test("registration, record persistence and scoped clinician access through NestJ
     ).status(),
   ).toBe(409);
   expect((await request.get(url, { headers })).status()).toBe(403);
-  await page.getByRole("button", { name: "Sharing", exact: true }).click();
-  await page.getByRole("button", { name: "Refresh" }).click();
+  expect((await request.get("/api/v1/patients/me/profile",{headers})).status()).toBe(403);
+  expect((await(await request.get("/api/v1/patients/me/profile",{headers:other})).json()).name).toBe("Synthetic other patient");
+  await page.getByRole("button",{name:"Overview",exact:true}).click();
+  await page.getByRole("button",{name:"Refresh dashboard"}).click();
+  const pendingPanel=page.getByRole("heading",{name:"Pending access requests"}).locator("../..");
+  await expect(pendingPanel.getByText("Synthetic review")).toBeVisible();
+  await pendingPanel.getByRole("button",{name:"Review requests"}).click();
   await page.getByRole("button", { name: "Approve", exact: true }).click();
   await expect(page.getByText("Approved", { exact: true })).toBeVisible();
   expect(

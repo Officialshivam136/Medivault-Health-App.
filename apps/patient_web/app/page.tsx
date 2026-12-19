@@ -8,6 +8,9 @@ import {
   LogOut,
   Plus,
   IdCard,
+  LayoutGrid,
+  Pill,
+  Settings2,
 } from "lucide-react";
 import Link from "next/link";
 import type { HealthRecord, Grant } from "@medivault/health-domain/model";
@@ -53,11 +56,24 @@ import { ClinicBilling } from "./billing";
 import { SubscriptionManagement } from "./subscriptions";
 import { ClinicManagement } from "./organizations";
 import { ApplicationStatus, ReviewQueue } from "./verification";
+import {
+  PatientOverview,
+  PatientProfileForm,
+  RecordFilters,
+  patientSections,
+  patientTitles,
+  patientDescriptions,
+  type PatientProfile,
+} from "./patient-dashboard";
+const patientIcons = [LayoutGrid, FolderClosed, Pill, ShieldCheck, Settings2];
 export default function Live() {
   const hydrated = useHydrated();
   const [me, user] = useState<Account | null>(null),
     [register, signup] = useState(false),
-    [section, tab] = useState("Records"),
+    [section, tab] = useState("Overview"),
+    [profile, setProfile] = useState<PatientProfile | null>(null),
+    [query, setQuery] = useState(""),
+    [category, setCategory] = useState(""),
     [meds, setMeds] = useState<Med[]>([]),
     [sharedMeds, setSharedMeds] = useState<Med[]>([]),
     [records, setRecords] = useState<LiveRecord[]>([]),
@@ -82,17 +98,19 @@ export default function Live() {
       user(a);
       return;
     }
-    const [r, g, m, affiliations] = await Promise.all([
+    const [r, g, m, affiliations, details] = await Promise.all([
       a.role === "patient" ? api("records") : [],
       api("consents"),
       a.role === "patient" ? api("medications") : [],
       a.role === "doctor" ? api("organizations/memberships") : [],
+      a.role === "patient" ? api("patients/me/profile") : null,
     ]);
     user(a);
     setRecords(r);
     setMeds(m);
     setGrants(g);
     setMemberships(affiliations);
+    setProfile(details);
     if (a.role === "doctor")
       tab((s) => (s === "Billing" ? "Billing" : "Sharing"));
   }
@@ -104,6 +122,22 @@ export default function Live() {
           msg("Could not reach the API.");
       });
   }, []);
+
+  function go(s: string) {
+    tab(s);
+    show(false);
+    msg("");
+  }
+  const pending = grants.filter((g) => g.status === "Pending");
+  const normalizedQuery = query.trim().toLocaleLowerCase();
+  const filtered = records.filter(
+    (r) =>
+      (!category || r.category === category) &&
+      (!normalizedQuery ||
+        [r.title, r.provider, r.note, r.category].some((value) =>
+          value?.toLocaleLowerCase().includes(normalizedQuery),
+        )),
+  );
   const billingClinics = memberships.filter((m) => m.can_manage_billing);
   const showSharedMeds = grants.some(
     (g) => g.id === selected && g.categories.includes("Medication"),
@@ -256,6 +290,28 @@ export default function Live() {
             </span>
             MediVault
           </span>
+          {me?.role === "patient" && (
+            <nav aria-label="Patient navigation" className="patient-navigation">
+              {patientSections.map((s, index) => {
+                const Icon = patientIcons[index];
+                return (
+                  <button
+                    type="button"
+                    aria-current={section === s ? "page" : undefined}
+                    className={section === s ? "sel" : ""}
+                    key={s}
+                    onClick={() => go(s)}
+                  >
+                    <Icon size={16} />
+                    {s}
+                    {s === "Sharing" && pending.length > 0 && (
+                      <small aria-hidden="true">{pending.length}</small>
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+          )}
           {me ? (
             <button
               className="textbtn"
@@ -294,7 +350,9 @@ export default function Live() {
                   ? "Professional verification"
                   : me.role === "doctor" && !me.verified
                     ? "Doctor application"
-                    : "Health workspace"
+                    : me.role === "patient"
+                      ? patientTitles[section]
+                      : "Health workspace"
                 : register
                   ? "Create your patient account"
                   : "Welcome to MediVault"}
@@ -305,10 +363,17 @@ export default function Live() {
                   ? "Review clinician registration details and supporting documents."
                   : me.role === "doctor" && !me.verified
                     ? "Track your professional registration review."
-                    : "Manage medical records and care permissions."
+                    : me.role === "patient"
+                      ? patientDescriptions[section]
+                      : "Manage medical records and care permissions."
                 : "Your medical history, in one place."}
             </p>
           </div>
+          {me?.role === "patient" && section === "Overview" && (
+            <button className="textbtn" onClick={() => run(refresh)}>
+              Refresh dashboard
+            </button>
+          )}
         </div>
         {message && (
           <p className="inside" role="alert">
@@ -402,67 +467,107 @@ export default function Live() {
           <ApplicationStatus refresh={refresh} />
         ) : (
           <>
-            <div className="herogrid">
-              <section className="welcome">
-                <div className="welcomeinner">
-                  <h2>Hello, {me.name.split(" ")[0]}.</h2>
-                  <p>Welcome back to your health workspace.</p>
-                </div>
-              </section>
-              <section className="idcard">
-                <div className="idtop">
-                  <span>
-                    <IdCard size={16} />{" "}
-                    {me.role === "patient"
-                      ? "MEDIVAULT HEALTH ID"
-                      : "CLINICIAN WORKSPACE"}
-                  </span>
-                </div>
-                <div style={{ overflowWrap: "anywhere" }}>
-                  {me.role === "patient" ? me.health_id : me.name}
-                </div>
-              </section>
-            </div>
-            <div className="sectionlabel">
-              <div className="btnrow">
-                {(me.role === "patient"
-                  ? ["Records", "Medications", "Sharing"]
-                  : billingClinics.length
-                    ? ["Sharing", "Billing"]
-                    : ["Sharing"]
-                ).map((s) => (
+            {me.role === "doctor" && (
+              <div className="herogrid">
+                <section className="welcome">
+                  <div className="welcomeinner">
+                    <h2>Hello, {me.name.split(" ")[0]}.</h2>
+                    <p>Welcome back to your health workspace.</p>
+                  </div>
+                </section>
+                <section className="idcard">
+                  <div className="idtop">
+                    <span>
+                      <IdCard size={16} />{" "}
+                      CLINICIAN WORKSPACE
+                    </span>
+                  </div>
+                  <div style={{ overflowWrap: "anywhere" }}>
+                    {me.name}
+                  </div>
+                </section>
+              </div>
+            )}
+            {me.role === "patient" && section === "Overview" && (
+              <>
+                <div className="overview-actions">
                   <button
-                    key={s}
-                    className={section === s ? "primary" : "secondary"}
+                    className="primary"
                     onClick={() => {
-                      tab(s);
-                      show(false);
-                      msg("");
+                      go("Records");
+                      show(true);
                     }}
                   >
-                    {s === "Records" ? (
-                      <FolderClosed size={16} />
-                    ) : (
-                      <ShieldCheck size={16} />
-                    )}{" "}
-                    {s}
+                    <Plus size={16} /> Add record
                   </button>
-                ))}
+                </div>
+                <PatientOverview
+                  name={me.name}
+                  id={me.health_id}
+                  recordCount={records.length}
+                  medications={meds.filter((m) => m.active)}
+                  pending={pending}
+                  allergyCount={profile?.allergies.length ?? 0}
+                  records={listing(records.slice(0, 4))}
+                  go={go}
+                />
+              </>
+            )}
+            {me.role === "patient" && section === "Profile" && profile && (
+              <PatientProfileForm
+                profile={profile}
+                save={async (changes) => {
+                  const updated = await api("patients/me/profile", changes);
+                  setProfile(updated);
+                  user((current) =>
+                    current ? { ...current, name: updated.name } : current,
+                  );
+                }}
+              />
+            )}
+            {(me.role === "doctor" ||
+              ["Records", "Medications"].includes(section)) && (
+              <div className="sectionlabel">
+                <div className="btnrow">
+                  {(me.role === "patient"
+                    ? []
+                    : billingClinics.length
+                      ? ["Sharing", "Billing"]
+                      : ["Sharing"]
+                  ).map((s) => (
+                    <button
+                      key={s}
+                      className={section === s ? "primary" : "secondary"}
+                      onClick={() => {
+                        tab(s);
+                        show(false);
+                        msg("");
+                      }}
+                    >
+                      {s === "Records" ? (
+                        <FolderClosed size={16} />
+                      ) : (
+                        <ShieldCheck size={16} />
+                      )}{" "}
+                      {s}
+                    </button>
+                  ))}
+                </div>
+                {section !== "Billing" &&
+                  (section !== "Sharing" || me.role === "doctor") && (
+                    <button className="textbtn" onClick={() => show(!form)}>
+                      <Plus size={15} />
+                      {form
+                        ? "Close form"
+                        : section === "Records"
+                          ? "Add record"
+                          : section === "Medications"
+                            ? "Add medication"
+                            : "Request access"}
+                    </button>
+                  )}
               </div>
-              {section !== "Billing" &&
-                (section !== "Sharing" || me.role === "doctor") && (
-                  <button className="textbtn" onClick={() => show(!form)}>
-                    <Plus size={15} />
-                    {form
-                      ? "Close form"
-                      : section === "Records"
-                        ? "Add record"
-                        : section === "Medications"
-                          ? "Add medication"
-                          : "Request access"}
-                  </button>
-                )}
-            </div>
+            )}
             {form && (
               <section className="panel profile clinicform">
                 <form onSubmit={submit}>
@@ -592,7 +697,9 @@ export default function Live() {
                 </form>
               </section>
             )}
-            {section === "Billing" && billingClinics.length ? (
+            {section === "Overview" ||
+            section === "Profile" ? null : section === "Billing" &&
+              billingClinics.length ? (
               <ClinicBilling clinics={billingClinics} />
             ) : (
               <section className="panel">
@@ -609,7 +716,25 @@ export default function Live() {
                   </button>
                 </div>
                 {section === "Records" ? (
-                  listing(records)
+                  <>
+                    <RecordFilters
+                      query={query}
+                      category={category}
+                      setQuery={setQuery}
+                      setCategory={setCategory}
+                      categories={categories}
+                      count={filtered.length}
+                    />
+                    {filtered.length ? (
+                      listing(filtered)
+                    ) : (
+                      <p className="inside">
+                        {query.trim() || category
+                          ? "No matching records."
+                          : "No records to display."}
+                      </p>
+                    )}
+                  </>
                 ) : section === "Medications" ? (
                   medicationList(meds, true)
                 ) : grants.length ? (

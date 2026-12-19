@@ -905,3 +905,27 @@ legend {
 .grant + .grant {
   border-top: 1px solid var(--line);
 }
+.patient-navigation {gap: 4px;}
+.patient-navigation button small {border-radius: 12px; background: #f6e5c8; color: #734d16; padding: 1px 6px;}
+.patient-idcard .idnum {font-size: clamp(14px, 1.65vw, 23px); overflow-wrap: anywhere; display: block; letter-spacing: .035em;}
+.patient-idcard footer.idbottom {padding: 0; justify-content: space-between; color: inherit;}
+.dashboard-request p {margin: 4px 0;}
+.dashboard-request small, .dashboard-med small {color: var(--muted);}
+.dashboard-med {display: flex; align-items: center; gap: 12px; padding: 14px 20px;}
+.dashboard-med small {display: block; margin-top: 4px;}
+.live-record-filters {flex-wrap: wrap;}
+.live-record-filters label {flex: 1; min-width: min(260px,100%);}
+.filter-results {margin: 0; font-size: .85rem;}
+.patient-settings {max-width: 800px;}
+.settings-allergies h3 {margin: 0;}
+.allergy-fields {display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; border: 1px solid #dce7df; border-radius: 10px; padding: 14px; margin: 0 0 14px; min-width:0;}
+.allergy-fields .textbtn {justify-self: start; align-self: end;}
+@media(max-width:720px){
+ .patient-navigation button {width: 20%; padding: 6px 2px; gap: 3px; position: relative;}
+ .patient-navigation button small {position: absolute; top: 1px; right: 8px; padding: 0 4px;}
+ .patient-navigation + button {gap: 4px;}
+ .patient-idcard .idnum {font-size: clamp(13px, 4vw, 20px);}
+}
+@media(max-width:420px){.allergy-fields {grid-template-columns: 1fr;}}
+.overview-actions {display:flex; justify-content:flex-end; margin:0 0 12px;}
+.dashboard-request + .dashboard-request {border-top:1px solid #ecf0eb;}

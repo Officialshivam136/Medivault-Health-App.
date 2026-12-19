@@ -1,3 +1,8 @@
+import {
+  patientProfileInput,
+  readProfile,
+  saveProfile,
+} from "./patient-profile.js";
 import { irpInput, irpLookup, registerIrp } from "./irp.js";
 import {
   gstList,
@@ -289,6 +294,18 @@ class Api {
   }
   @Get("me") me(@Req() r: Request) {
     return actor(r);
+  }
+
+  @Get("patients/me/profile") async patientProfile(@Req() r: Request) {
+    const patient = await actor(r, "patient");
+    return readProfile(db, patient.id);
+  }
+  @Post("patients/me/profile") async updatePatientProfile(
+    @Req() r: Request,
+    @Body() body: unknown,
+  ) {
+    const patient = await actor(r, "patient");
+    return saveProfile(db, patient.id, patientProfileInput.parse(body));
   }
   @Get("records") async records(@Req() r: Request) {
     const a = await actor(r, "patient");

@@ -1,0 +1,90 @@
+{
+  "profile": {
+    "name": "Aarav Sharma",
+    "id": "MV-8432-1096",
+    "blood": "O+",
+    "allergies": "Penicillin",
+    "reminders": true
+  },
+  "records": [
+    {
+      "id": "r1",
+      "title": "Complete Blood Count",
+      "category": "Lab report",
+      "provider": "Apollo Diagnostics",
+      "date": "2026-12-16",
+      "source": "Imported",
+      "note": "Synthetic laboratory report from a routine health check."
+    },
+    {
+      "id": "r2",
+      "title": "General Consultation",
+      "category": "Consultation",
+      "provider": "Dr. Meera Iyer",
+      "date": "2026-12-14",
+      "source": "Imported",
+      "note": "Routine follow-up consultation at City Care Clinic."
+    },
+    {
+      "id": "r3",
+      "title": "Vitamin D Prescription",
+      "category": "Prescription",
+      "provider": "Dr. Meera Iyer",
+      "date": "2026-12-14",
+      "source": "Imported",
+      "note": "Prescription recorded during the December follow-up."
+    },
+    {
+      "id": "r4",
+      "title": "Chest X-Ray",
+      "category": "Imaging",
+      "provider": "Fortis Hospital",
+      "date": "2026-12-10",
+      "source": "Imported",
+      "note": "Synthetic imaging record."
+    },
+    {
+      "id": "r5",
+      "title": "Lipid Profile",
+      "category": "Lab report",
+      "provider": "Apollo Diagnostics",
+      "date": "2026-12-08",
+      "source": "Imported",
+      "note": "Synthetic laboratory record."
+    }
+  ],
+  "medications": [
+    {
+      "id": "m1",
+      "name": "Vitamin D3",
+      "strength": "1000 IU",
+      "frequency": "Once daily",
+      "doctor": "Dr. Meera Iyer",
+      "active": true,
+      "source": "Patient-reported"
+    },
+    {
+      "id": "m2",
+      "name": "Metformin",
+      "strength": "500 mg",
+      "frequency": "Twice daily",
+      "doctor": "Dr. Arjun Rao",
+      "active": true,
+      "source": "Patient-reported"
+    }
+  ],
+  "grants": [
+    {
+      "id": "g1",
+      "doctor": "Dr. Meera Iyer",
+      "clinic": "City Care Clinic",
+      "purpose": "Review recent results before your follow-up consultation.",
+      "categories": ["Lab report", "Consultation"],
+      "from": "2026-10-01",
+      "until": "2026-12-18",
+      "expiry": "2027-01-18",
+      "status": "Pending"
+    }
+  ],
+  "history": []
+}

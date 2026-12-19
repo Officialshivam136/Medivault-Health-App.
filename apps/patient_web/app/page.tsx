@@ -1,0 +1,718 @@
+"use client";
+import { useEffect, useState } from "react";
+import type { FormEvent } from "react";
+import {
+  Activity,
+  FolderClosed,
+  ShieldCheck,
+  LogOut,
+  Plus,
+  IdCard,
+} from "lucide-react";
+import Link from "next/link";
+import type { HealthRecord, Grant } from "@medivault/health-domain/model";
+type Med = {
+  id: string;
+  name: string;
+  strength: string;
+  frequency: string;
+  start_date: string;
+  active: boolean;
+  source: string;
+};
+import {
+  ClinicalSummary,
+  ConsultationForm,
+  type ClinicalDetails,
+} from "./consultation";
+type LiveRecord = HealthRecord & { clinical?: ClinicalDetails };
+type Account = {
+  name: string;
+  health_id: string;
+  verified: boolean;
+  role: string;
+};
+type RequestRow = Grant & {
+  allow_treatment: boolean;
+  from_date: string;
+  patient: string;
+  organization_city?: string;
+};
+const categories = [
+  "Lab report",
+  "Consultation",
+  "Prescription",
+  "Imaging",
+  "Discharge summary",
+  "Diagnosis",
+  "Surgery",
+];
+import { useHydrated } from "../lib/use-hydrated";
+import { api } from "../lib/live-api";
+import { ClinicBilling } from "./billing";
+import { SubscriptionManagement } from "./subscriptions";
+import { ClinicManagement } from "./organizations";
+import { ApplicationStatus, ReviewQueue } from "./verification";
+export default function Live() {
+  const hydrated = useHydrated();
+  const [me, user] = useState<Account | null>(null),
+    [register, signup] = useState(false),
+    [section, tab] = useState("Records"),
+    [meds, setMeds] = useState<Med[]>([]),
+    [sharedMeds, setSharedMeds] = useState<Med[]>([]),
+    [records, setRecords] = useState<LiveRecord[]>([]),
+    [memberships, setMemberships] = useState<
+      {
+        id: string;
+        organization_id: string;
+        name: string;
+        city: string;
+        can_manage_billing: boolean;
+      }[]
+    >([]),
+    [grants, setGrants] = useState<RequestRow[]>([]),
+    [form, show] = useState(false),
+    [message, msg] = useState(""),
+    [busy, wait] = useState(false),
+    [selected, select] = useState(""),
+    [shared, view] = useState<LiveRecord[]>([]);
+  async function refresh() {
+    const a = await api("me");
+    if (a.role === "admin" || (a.role === "doctor" && !a.verified)) {
+      user(a);
+      return;
+    }
+    const [r, g, m, affiliations] = await Promise.all([
+      a.role === "patient" ? api("records") : [],
+      api("consents"),
+      a.role === "patient" ? api("medications") : [],
+      a.role === "doctor" ? api("organizations/memberships") : [],
+    ]);
+    user(a);
+    setRecords(r);
+    setMeds(m);
+    setGrants(g);
+    setMemberships(affiliations);
+    if (a.role === "doctor")
+      tab((s) => (s === "Billing" ? "Billing" : "Sharing"));
+  }
+  useEffect(() => {
+    Promise.resolve()
+      .then(refresh)
+      .catch((e) => {
+        if (!String(e.message).includes("Unauthorized"))
+          msg("Could not reach the API.");
+      });
+  }, []);
+  const billingClinics = memberships.filter((m) => m.can_manage_billing);
+  const showSharedMeds = grants.some(
+    (g) => g.id === selected && g.categories.includes("Medication"),
+  );
+  useEffect(() => {
+    if (!selected) return;
+    let active = true;
+    const verify = () =>
+      Promise.all([
+        api("consents/" + selected + "/records"),
+        showSharedMeds ? api("consents/" + selected + "/medications") : [],
+      ])
+        .then((r) => {
+          if (active) {
+            view(r[0]);
+            setSharedMeds(r[1]);
+          }
+        })
+        .catch(() => {
+          if (active) {
+            view([]);
+            select("");
+            msg("Access is no longer available.");
+          }
+        });
+    verify();
+    const t = setInterval(verify, 5000);
+    return () => {
+      active = false;
+      clearInterval(t);
+    };
+  }, [selected, showSharedMeds]);
+  async function run(fn: () => Promise<void>) {
+    wait(true);
+    msg("");
+    try {
+      await fn();
+    } catch (e) {
+      msg((e as Error).message);
+    } finally {
+      wait(false);
+    }
+  }
+  function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget),
+      b = Object.fromEntries(f);
+    run(async () => {
+      if (!me) await api(register ? "auth/register" : "auth/login", b);
+      else if (section === "Medications")
+        await api("medications", { ...b, active: b.active === "true" });
+      else if (section === "Records") {
+        const file = f.get("upload") as File;
+        delete b.upload;
+        if (file?.size) {
+          if (file.size > 2097152) throw Error("Choose a file up to 2 MiB.");
+          const base64 = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result).split(",")[1]);
+            reader.onerror = () => reject(Error("Could not read file"));
+            reader.readAsDataURL(file);
+          });
+          await api("records", {
+            ...b,
+            attachment: { filename: file.name, base64 },
+          });
+        } else await api("records", b);
+      } else
+        await api("consents", {
+          ...b,
+          membership_id: b.membership_id || undefined,
+          allow_treatment: f.has("allow_treatment"),
+          categories: f.getAll("categories"),
+        });
+      await refresh();
+      show(false);
+    });
+  }
+  const medicationList = (rows: Med[], editable: boolean) =>
+    rows.length ? (
+      rows.map((m) => (
+        <article className="grant" key={m.id}>
+          <strong>
+            {m.name} · {m.strength}
+          </strong>
+          <p>
+            {m.frequency} · Started {m.start_date} ·{" "}
+            {m.active ? "Current" : "Previous"} · {m.source}
+          </p>
+          {editable && (
+            <button
+              disabled={busy}
+              className="secondary"
+              onClick={() =>
+                run(async () => {
+                  await api("medications/" + m.id + "/status", {
+                    active: !m.active,
+                  });
+                  await refresh();
+                })
+              }
+            >
+              Mark as {m.active ? "previous" : "current"}
+            </button>
+          )}
+        </article>
+      ))
+    ) : (
+      <p className="inside">No medications to display.</p>
+    );
+  const listing = (rows: LiveRecord[]) =>
+    rows.length ? (
+      rows.map((r) => (
+        <details className="grant" key={r.id}>
+          <summary>
+            <strong>{r.title}</strong> · {r.date}
+          </summary>
+          <p>
+            {r.category} · {r.provider} · {r.source}
+          </p>
+          <p>{r.note}</p>
+          {r.clinical && <ClinicalSummary value={r.clinical} />}
+          {r.filename && (
+            <a
+              className="textbtn"
+              download={r.filename}
+              href={
+                "/api/v1/" +
+                (selected ? "consents/" + selected + "/" : "") +
+                "records/" +
+                r.id +
+                "/document"
+              }
+            >
+              Download {r.filename}
+            </a>
+          )}
+        </details>
+      ))
+    ) : (
+      <p className="inside">No records to display.</p>
+    );
+  return (
+    <>
+      <header>
+        <div className="headerinner">
+          <span className="logo">
+            <span className="logomark">
+              <Activity />
+            </span>
+            MediVault
+          </span>
+          {me ? (
+            <button
+              className="textbtn"
+              onClick={() =>
+                run(async () => {
+                  await api("auth/logout", {});
+                  location.reload();
+                })
+              }
+            >
+              <LogOut size={15} />
+              Sign out
+            </button>
+          ) : (
+            <Link className="textbtn" href="/demo">
+              Explore sample wallet
+            </Link>
+          )}
+        </div>
+      </header>
+      <main>
+        <div className="crumb">
+          {me
+            ? me.role === "patient"
+              ? "Patient workspace"
+              : me.role === "admin"
+                ? "Administration"
+                : "Clinician workspace"
+            : "Patient & clinician access"}
+        </div>
+        <div className="titlebar">
+          <div>
+            <h1>
+              {me
+                ? me.role === "admin"
+                  ? "Professional verification"
+                  : me.role === "doctor" && !me.verified
+                    ? "Doctor application"
+                    : "Health workspace"
+                : register
+                  ? "Create your patient account"
+                  : "Welcome to MediVault"}
+            </h1>
+            <p>
+              {me
+                ? me.role === "admin"
+                  ? "Review clinician registration details and supporting documents."
+                  : me.role === "doctor" && !me.verified
+                    ? "Track your professional registration review."
+                    : "Manage medical records and care permissions."
+                : "Your medical history, in one place."}
+            </p>
+          </div>
+        </div>
+        {message && (
+          <p className="inside" role="alert">
+            {message}
+          </p>
+        )}
+        {!me ? (
+          <div className="herogrid">
+            <section className="panel profile">
+              <div className="panelhead">
+                <h2>{register ? "Patient registration" : "Sign in"}</h2>
+              </div>
+              <form method="post" onSubmit={submit}>
+                {register && (
+                  <label>
+                    Full name
+                    <input name="name" required maxLength={200} />
+                  </label>
+                )}
+                <label>
+                  Mobile number
+                  <input
+                    name="phone"
+                    type="tel"
+                    autoComplete="tel"
+                    pattern="[+]?[0-9]{10,15}"
+                    required
+                  />
+                </label>
+                <label>
+                  Password
+                  <input
+                    name="password"
+                    type="password"
+                    minLength={10}
+                    maxLength={128}
+                    autoComplete={
+                      register ? "new-password" : "current-password"
+                    }
+                    required
+                  />
+                </label>
+                {!register && (
+                  <details>
+                    <summary>Administrator sign-in</summary>
+                    <label>
+                      Authenticator code
+                      <input
+                        name="code"
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        maxLength={6}
+                      />
+                    </label>
+                  </details>
+                )}
+                <button disabled={busy || !hydrated} className="primary">
+                  {register ? "Create account" : "Sign in"}
+                </button>
+                <button
+                  type="button"
+                  className="textbtn"
+                  onClick={() => {
+                    signup(!register);
+                    msg("");
+                  }}
+                >
+                  {register
+                    ? "Already registered? Sign in"
+                    : "New patient? Create an account"}
+                </button>
+                <Link className="textbtn" href="/apply">
+                  Apply as a doctor
+                </Link>
+              </form>
+            </section>
+            <section className="welcome">
+              <div className="welcomeinner">
+                <ShieldCheck />
+                <h2>Your health vault.</h2>
+              </div>
+            </section>
+          </div>
+        ) : me.role === "admin" ? (
+          <>
+            <ClinicManagement />
+            <SubscriptionManagement />
+            <ReviewQueue />
+          </>
+        ) : me.role === "doctor" && !me.verified ? (
+          <ApplicationStatus refresh={refresh} />
+        ) : (
+          <>
+            <div className="herogrid">
+              <section className="welcome">
+                <div className="welcomeinner">
+                  <h2>Hello, {me.name.split(" ")[0]}.</h2>
+                  <p>Welcome back to your health workspace.</p>
+                </div>
+              </section>
+              <section className="idcard">
+                <div className="idtop">
+                  <span>
+                    <IdCard size={16} />{" "}
+                    {me.role === "patient"
+                      ? "MEDIVAULT HEALTH ID"
+                      : "CLINICIAN WORKSPACE"}
+                  </span>
+                </div>
+                <div style={{ overflowWrap: "anywhere" }}>
+                  {me.role === "patient" ? me.health_id : me.name}
+                </div>
+              </section>
+            </div>
+            <div className="sectionlabel">
+              <div className="btnrow">
+                {(me.role === "patient"
+                  ? ["Records", "Medications", "Sharing"]
+                  : billingClinics.length
+                    ? ["Sharing", "Billing"]
+                    : ["Sharing"]
+                ).map((s) => (
+                  <button
+                    key={s}
+                    className={section === s ? "primary" : "secondary"}
+                    onClick={() => {
+                      tab(s);
+                      show(false);
+                      msg("");
+                    }}
+                  >
+                    {s === "Records" ? (
+                      <FolderClosed size={16} />
+                    ) : (
+                      <ShieldCheck size={16} />
+                    )}{" "}
+                    {s}
+                  </button>
+                ))}
+              </div>
+              {section !== "Billing" &&
+                (section !== "Sharing" || me.role === "doctor") && (
+                  <button className="textbtn" onClick={() => show(!form)}>
+                    <Plus size={15} />
+                    {form
+                      ? "Close form"
+                      : section === "Records"
+                        ? "Add record"
+                        : section === "Medications"
+                          ? "Add medication"
+                          : "Request access"}
+                  </button>
+                )}
+            </div>
+            {form && (
+              <section className="panel profile clinicform">
+                <form onSubmit={submit}>
+                  {section === "Records" ? (
+                    <>
+                      <label>
+                        Record title
+                        <input required name="title" />
+                      </label>
+                      <label>
+                        Category
+                        <select name="category">
+                          {categories.map((c) => (
+                            <option key={c}>{c}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <label>
+                        Provider
+                        <input name="provider" required />
+                      </label>
+                      <label>
+                        Record date
+                        <input type="date" name="date" required />
+                      </label>
+                      <label>
+                        Notes
+                        <textarea name="note" />
+                      </label>
+                      <label>
+                        Report or prescription file (optional, up to 2 MiB)
+                        <input
+                          name="upload"
+                          type="file"
+                          accept="application/pdf,image/png,image/jpeg"
+                        />
+                      </label>
+                    </>
+                  ) : section === "Medications" ? (
+                    <>
+                      {[
+                        ["Medicine name", "name"],
+                        ["Strength", "strength"],
+                        ["Frequency", "frequency"],
+                      ].map(([l, k]) => (
+                        <label key={k}>
+                          {l}
+                          <input required name={k} />
+                        </label>
+                      ))}
+                      <label>
+                        Start date
+                        <input required name="start_date" type="date" />
+                      </label>
+                      <label>
+                        Medication status
+                        <select required defaultValue="" name="active">
+                          <option disabled value="">
+                            Select status
+                          </option>
+                          <option value="true">Current</option>
+                          <option value="false">Previous</option>
+                        </select>
+                      </label>
+                    </>
+                  ) : (
+                    <>
+                      <label>
+                        Patient health ID
+                        <input name="health_id" required />
+                      </label>
+                      <label>
+                        Clinical purpose
+                        <input name="purpose" required />
+                      </label>
+                      <label>
+                        Clinic affiliation
+                        <select
+                          aria-label="Clinic affiliation"
+                          name="membership_id"
+                        >
+                          <option value="">Individual practice</option>
+                          {memberships.map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.name} · {m.city}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <fieldset>
+                        <legend>Record categories</legend>
+                        {[...categories, "Medication"].map((c) => (
+                          <label className="check" key={c}>
+                            <input
+                              type="checkbox"
+                              name="categories"
+                              value={c}
+                            />
+                            {c}
+                          </label>
+                        ))}
+                      </fieldset>
+                      <label className="check">
+                        <input type="checkbox" name="allow_treatment" />
+                        Request permission to record consultations and issue
+                        prescriptions within selected categories
+                      </label>
+                      {["from", "until", "expiry"].map((k) => (
+                        <label key={k}>
+                          {k === "from"
+                            ? "Records from"
+                            : k === "until"
+                              ? "Records through"
+                              : "Access expires"}
+                          <input name={k} type="date" required />
+                        </label>
+                      ))}
+                    </>
+                  )}
+                  <button disabled={busy} className="primary">
+                    {section === "Records"
+                      ? "Save record"
+                      : section === "Medications"
+                        ? "Save medication"
+                        : "Send request"}
+                  </button>
+                </form>
+              </section>
+            )}
+            {section === "Billing" && billingClinics.length ? (
+              <ClinicBilling clinics={billingClinics} />
+            ) : (
+              <section className="panel">
+                <div className="panelhead">
+                  <h2>
+                    {section === "Records"
+                      ? "Medical records"
+                      : section === "Medications"
+                        ? "Medications"
+                        : "Doctor access requests"}
+                  </h2>
+                  <button className="textbtn" onClick={() => run(refresh)}>
+                    Refresh
+                  </button>
+                </div>
+                {section === "Records" ? (
+                  listing(records)
+                ) : section === "Medications" ? (
+                  medicationList(meds, true)
+                ) : grants.length ? (
+                  grants.map((g) => (
+                    <article className="grant" key={g.id}>
+                      <span className="chip teal">{g.status}</span>
+                      <h3>{me.role === "patient" ? g.doctor : g.patient}</h3>
+                      <p>
+                        {g.organization_city
+                          ? g.clinic + " · " + g.organization_city
+                          : "Individual practice"}{" "}
+                        · {g.purpose}
+                      </p>
+                      <p>
+                        {g.categories.join(", ")} · {g.from_date} through{" "}
+                        {g.until} · Access expires {g.expiry}
+                      </p>
+                      <p>
+                        {g.allow_treatment
+                          ? "Requested permission to record consultations" +
+                            (g.categories.includes("Prescription")
+                              ? " and issue prescriptions"
+                              : "")
+                          : "Read-only access"}
+                      </p>
+                      <div className="btnrow">
+                        {me.role === "patient"
+                          ? (g.status === "Pending"
+                              ? ["Approved", "Denied"]
+                              : g.status === "Approved"
+                                ? ["Revoked"]
+                                : []
+                            ).map((s) => (
+                              <button
+                                disabled={busy}
+                                className="secondary"
+                                key={s}
+                                onClick={() =>
+                                  run(async () => {
+                                    await api(
+                                      "consents/" + g.id + "/decision",
+                                      {
+                                        status: s,
+                                      },
+                                    );
+                                    await refresh();
+                                  })
+                                }
+                              >
+                                {s === "Approved"
+                                  ? "Approve"
+                                  : s === "Denied"
+                                    ? "Reject"
+                                    : "Revoke"}
+                              </button>
+                            ))
+                          : g.status === "Approved" && (
+                              <button
+                                className="secondary"
+                                onClick={() => {
+                                  view([]);
+                                  setSharedMeds([]);
+                                  select(selected === g.id ? "" : g.id);
+                                }}
+                              >
+                                {selected === g.id
+                                  ? "Close records"
+                                  : "View authorized records"}
+                              </button>
+                            )}
+                      </div>
+                      {me.role === "doctor" &&
+                        g.status === "Approved" &&
+                        g.allow_treatment && (
+                          <ConsultationForm
+                            from={g.from_date}
+                            until={g.until}
+                            canPrescribe={g.categories.includes("Prescription")}
+                            save={async (body) => {
+                              await api(
+                                "consents/" + g.id + "/consultations",
+                                body,
+                              );
+                              await refresh();
+                            }}
+                          />
+                        )}
+                      {selected === g.id && (
+                        <>
+                          {listing(shared)}
+                          {showSharedMeds && medicationList(sharedMeds, false)}
+                        </>
+                      )}
+                    </article>
+                  ))
+                ) : (
+                  <p className="inside">No access requests yet.</p>
+                )}
+              </section>
+            )}
+          </>
+        )}
+      </main>
+    </>
+  );
+}

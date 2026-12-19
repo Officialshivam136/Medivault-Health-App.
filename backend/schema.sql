@@ -1,0 +1,129 @@
+CREATE TABLE IF NOT EXISTS accounts(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), health_id text UNIQUE NOT NULL DEFAULT ('MV-' || upper(replace(gen_random_uuid()::text,'-',''))), name text NOT NULL, phone text UNIQUE NOT NULL, password text NOT NULL, role text NOT NULL DEFAULT 'patient' CHECK(role IN ('patient','doctor')), verified boolean NOT NULL DEFAULT false, clinic text);
+CREATE TABLE IF NOT EXISTS sessions(token text PRIMARY KEY, account uuid NOT NULL REFERENCES accounts, expires timestamptz NOT NULL);
+CREATE TABLE IF NOT EXISTS records(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), patient uuid NOT NULL REFERENCES accounts, title text NOT NULL, category text NOT NULL, provider text NOT NULL, date date NOT NULL, note text NOT NULL DEFAULT '', source text NOT NULL DEFAULT 'Patient-reported');
+CREATE TABLE IF NOT EXISTS grants(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),patient uuid NOT NULL REFERENCES accounts,doctor uuid NOT NULL REFERENCES accounts,purpose text NOT NULL,categories text[] NOT NULL,start_date date NOT NULL,end_date date NOT NULL,expiry date NOT NULL,status text NOT NULL DEFAULT 'Pending');
+CREATE TABLE IF NOT EXISTS audit(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, actor uuid NOT NULL REFERENCES accounts,grant_id uuid REFERENCES grants,event text NOT NULL,at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS records_patient_date ON records(patient,date);
+CREATE INDEX IF NOT EXISTS grants_patient ON grants(patient);
+CREATE INDEX IF NOT EXISTS grants_doctor ON grants(doctor);
+ALTER TABLE records ADD COLUMN IF NOT EXISTS filename text, ADD COLUMN IF NOT EXISTS mime text, ADD COLUMN IF NOT EXISTS content bytea;
+CREATE TABLE IF NOT EXISTS medications(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),patient uuid NOT NULL REFERENCES accounts,name text NOT NULL,strength text NOT NULL,frequency text NOT NULL,start_date date NOT NULL,active boolean NOT NULL);
+CREATE INDEX IF NOT EXISTS medications_patient_date ON medications(patient,start_date);
+ALTER TABLE grants ADD COLUMN IF NOT EXISTS allow_treatment boolean NOT NULL DEFAULT false;
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS registration_number text;
+ALTER TABLE records ADD COLUMN IF NOT EXISTS clinical jsonb;
+CREATE TABLE IF NOT EXISTS consultations(
+ id uuid PRIMARY KEY REFERENCES records(id), grant_id uuid NOT NULL REFERENCES grants(id),
+ submission_id uuid NOT NULL, payload_hash text NOT NULL, prescription_id uuid REFERENCES records(id),
+ UNIQUE(grant_id,submission_id)
+);
+DO $$ BEGIN
+ IF NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='accounts'::regclass AND conname='accounts_workspace_role') THEN
+ ALTER TABLE accounts DROP CONSTRAINT IF EXISTS accounts_role_check;
+ ALTER TABLE accounts ADD CONSTRAINT accounts_workspace_role CHECK(role IN ('patient','doctor','admin'));
+ END IF;
+END $$;
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS mfa_secret text, ADD COLUMN IF NOT EXISTS last_mfa_step bigint;
+CREATE TABLE IF NOT EXISTS doctor_applications(
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),doctor uuid NOT NULL REFERENCES accounts(id),
+ specialization text NOT NULL,council text NOT NULL,registration_number text NOT NULL,clinic text NOT NULL,
+ filename text NOT NULL,mime text NOT NULL,content bytea NOT NULL,
+ status text NOT NULL DEFAULT 'Pending' CHECK(status IN ('Pending','Approved','Rejected')),
+ submitted_at timestamptz NOT NULL DEFAULT now(),reviewer uuid REFERENCES accounts(id),reviewed_at timestamptz,review_note text);
+CREATE UNIQUE INDEX IF NOT EXISTS doctor_active_application ON doctor_applications(doctor) WHERE status IN ('Pending','Approved');
+CREATE UNIQUE INDEX IF NOT EXISTS doctor_approved_license ON doctor_applications(lower(council),lower(registration_number)) WHERE status='Approved';
+CREATE TABLE IF NOT EXISTS organizations (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ name text NOT NULL, city text NOT NULL, created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS organization_name_city ON organizations(lower(name),lower(city));
+CREATE TABLE IF NOT EXISTS organization_memberships (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ organization uuid NOT NULL REFERENCES organizations(id),
+ doctor uuid NOT NULL REFERENCES accounts(id),
+ added_by uuid NOT NULL REFERENCES accounts(id),
+ added_at timestamptz NOT NULL DEFAULT now(),
+ removed_by uuid REFERENCES accounts(id), removed_at timestamptz
+);
+CREATE UNIQUE INDEX IF NOT EXISTS organization_active_membership ON organization_memberships(organization,doctor) WHERE removed_at IS NULL;
+CREATE INDEX IF NOT EXISTS organization_membership_doctor ON organization_memberships(doctor);
+ALTER TABLE grants ADD COLUMN IF NOT EXISTS membership_id uuid REFERENCES organization_memberships(id);
+CREATE TABLE IF NOT EXISTS subscription_plans (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(), name text NOT NULL,
+ price_minor integer NOT NULL CHECK(price_minor>=0), term_months integer NOT NULL CHECK(term_months BETWEEN 1 AND 36),
+ created_by uuid NOT NULL REFERENCES accounts(id), created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS subscription_plan_name ON subscription_plans(lower(name));
+CREATE TABLE IF NOT EXISTS clinic_subscriptions (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(), organization_id uuid NOT NULL REFERENCES organizations(id),
+ plan_id uuid NOT NULL REFERENCES subscription_plans(id),
+ starts_on date NOT NULL, ends_on date NOT NULL CHECK(ends_on>starts_on),
+ cancel_at_end boolean NOT NULL DEFAULT false, revision integer NOT NULL DEFAULT 1
+);
+CREATE INDEX IF NOT EXISTS clinic_subscription_org ON clinic_subscriptions(organization_id,ends_on DESC);
+CREATE TABLE IF NOT EXISTS subscription_events (
+ subscription_id uuid NOT NULL REFERENCES clinic_subscriptions(id),
+ revision integer NOT NULL, actor uuid NOT NULL REFERENCES accounts(id), action text NOT NULL,
+ ends_on date NOT NULL, occurred_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(subscription_id,revision)
+);
+ALTER TABLE organization_memberships ADD COLUMN IF NOT EXISTS can_manage_billing boolean NOT NULL DEFAULT false;
+CREATE TABLE IF NOT EXISTS subscription_invoices (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ subscription_id uuid NOT NULL REFERENCES clinic_subscriptions(id),
+ period_start date NOT NULL, period_end date NOT NULL,
+ kind text NOT NULL CHECK(kind IN ('Initial','Renewal')),
+ amount_minor integer NOT NULL CHECK(amount_minor>0),
+ status text NOT NULL DEFAULT 'Open' CHECK(status IN ('Open','Paid','Void')),
+ issued_at timestamptz NOT NULL DEFAULT now(), paid_at timestamptz,
+ checkout_id text UNIQUE, checkout_url text, payment_id text UNIQUE,
+ UNIQUE(subscription_id,period_start,kind)
+);
+ALTER TABLE subscription_invoices ADD COLUMN IF NOT EXISTS checkout_started boolean NOT NULL DEFAULT false;
+ALTER TABLE subscription_events ALTER COLUMN actor DROP NOT NULL;
+CREATE TABLE IF NOT EXISTS clinic_autopay (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(), subscription_id uuid NOT NULL REFERENCES clinic_subscriptions(id),
+ authorized_by uuid NOT NULL REFERENCES accounts(id), amount_minor integer NOT NULL, term_months integer NOT NULL,
+ first_charge_on date NOT NULL, provider_id text UNIQUE, checkout_url text,
+ status text NOT NULL DEFAULT 'Creating', event_time bigint NOT NULL DEFAULT 0, created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS clinic_autopay_current ON clinic_autopay(subscription_id) WHERE status NOT IN ('Cancelled','Completed','Expired');
+CREATE TABLE IF NOT EXISTS clinic_autopay_events (
+ id text PRIMARY KEY, mandate_id uuid NOT NULL REFERENCES clinic_autopay(id), event text NOT NULL,
+ provider_time timestamptz NOT NULL, payment_id text, detail text, next_attempt_at timestamptz
+);
+ALTER TABLE subscription_invoices ADD COLUMN IF NOT EXISTS autopay_id uuid REFERENCES clinic_autopay(id);
+CREATE TABLE IF NOT EXISTS subscription_refunds (
+ id uuid PRIMARY KEY, invoice_id uuid NOT NULL REFERENCES subscription_invoices(id),
+ amount_minor integer NOT NULL CHECK(amount_minor>0), reason text NOT NULL,
+ requested_by uuid NOT NULL REFERENCES accounts(id), provider_id text UNIQUE,
+ status text NOT NULL DEFAULT 'Submitting' CHECK(status IN ('Submitting','Pending','Processed','Failed')),
+ created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS subscription_refund_invoice ON subscription_refunds(invoice_id);
+CREATE TABLE IF NOT EXISTS clinic_gst_profiles (
+ clinic_id uuid PRIMARY KEY REFERENCES organizations(id), details jsonb NOT NULL,
+ updated_by uuid NOT NULL REFERENCES accounts(id), updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS gst_sequences (
+ supplier_gstin text NOT NULL, fiscal_year integer NOT NULL, series text NOT NULL,
+ serial integer NOT NULL CHECK(serial BETWEEN 1 AND 9999999),
+ PRIMARY KEY(supplier_gstin,fiscal_year,series)
+);
+CREATE TABLE IF NOT EXISTS gst_documents (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(), clinic_id uuid NOT NULL REFERENCES organizations(id),
+ invoice_id uuid NOT NULL REFERENCES subscription_invoices(id), refund_id uuid UNIQUE REFERENCES subscription_refunds(id),
+ number text NOT NULL, issued_on date NOT NULL, supplier_gstin text NOT NULL, fiscal_year integer NOT NULL,
+ snapshot jsonb NOT NULL, pdf bytea NOT NULL, issued_by uuid NOT NULL REFERENCES accounts(id),
+ UNIQUE(supplier_gstin,fiscal_year,number)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS gst_original_invoice ON gst_documents(invoice_id) WHERE refund_id IS NULL;
+CREATE INDEX IF NOT EXISTS gst_clinic_documents ON gst_documents(clinic_id,issued_on DESC);
+CREATE TABLE IF NOT EXISTS gst_irp_registrations (
+ document_id uuid PRIMARY KEY REFERENCES gst_documents(id),
+ mode text NOT NULL CHECK(mode IN ('mock','sandbox','production')),
+ status text NOT NULL CHECK(status IN ('Unconfirmed','Rejected','Registered','Cancelled')),
+ payload jsonb NOT NULL, submitted_by uuid NOT NULL REFERENCES accounts(id),
+ irn text UNIQUE, ack_no text, ack_date text, signed_invoice text, signed_qr text,
+ registered_pdf bytea, error text, updated_at timestamptz NOT NULL DEFAULT now()
+);

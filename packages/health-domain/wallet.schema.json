@@ -1,0 +1,196 @@
+{
+  "$ref": "#/definitions/Wallet",
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "Category": {
+      "enum": [
+        "Lab report",
+        "Prescription",
+        "Consultation",
+        "Imaging",
+        "Discharge summary",
+        "Diagnosis",
+        "Surgery"
+      ],
+      "type": "string"
+    },
+    "Grant": {
+      "additionalProperties": false,
+      "properties": {
+        "categories": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "clinic": {
+          "type": "string"
+        },
+        "doctor": {
+          "type": "string"
+        },
+        "expiry": {
+          "type": "string"
+        },
+        "from": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "purpose": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "until": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "doctor",
+        "clinic",
+        "purpose",
+        "categories",
+        "from",
+        "until",
+        "expiry",
+        "status"
+      ],
+      "type": "object"
+    },
+    "HealthRecord": {
+      "additionalProperties": false,
+      "properties": {
+        "attachment": {
+          "type": "string"
+        },
+        "category": {
+          "$ref": "#/definitions/Category"
+        },
+        "date": {
+          "type": "string"
+        },
+        "filename": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "category",
+        "provider",
+        "date",
+        "source",
+        "note"
+      ],
+      "type": "object"
+    },
+    "Medication": {
+      "additionalProperties": false,
+      "properties": {
+        "active": {
+          "type": "boolean"
+        },
+        "doctor": {
+          "type": "string"
+        },
+        "frequency": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "strength": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "strength",
+        "frequency",
+        "doctor",
+        "active",
+        "source"
+      ],
+      "type": "object"
+    },
+    "Wallet": {
+      "additionalProperties": false,
+      "properties": {
+        "grants": {
+          "items": {
+            "$ref": "#/definitions/Grant"
+          },
+          "type": "array"
+        },
+        "history": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "medications": {
+          "items": {
+            "$ref": "#/definitions/Medication"
+          },
+          "type": "array"
+        },
+        "profile": {
+          "additionalProperties": false,
+          "properties": {
+            "allergies": {
+              "type": "string"
+            },
+            "blood": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "reminders": {
+              "type": "boolean"
+            }
+          },
+          "required": ["name", "id", "blood", "allergies", "reminders"],
+          "type": "object"
+        },
+        "records": {
+          "items": {
+            "$ref": "#/definitions/HealthRecord"
+          },
+          "type": "array"
+        }
+      },
+      "required": ["profile", "records", "medications", "grants", "history"],
+      "type": "object"
+    }
+  }
+}

@@ -1,0 +1,190 @@
+"use client";
+import { useState } from "react";
+import type { FormEvent } from "react";
+
+const fields = [
+  "medicine",
+  "strength",
+  "dose",
+  "frequency",
+  "route",
+  "duration",
+  "instructions",
+] as const;
+type Item = Record<(typeof fields)[number], string>;
+export interface ClinicalDetails {
+  doctor: string;
+  clinic: string;
+  patient: string;
+  health_id: string;
+  registration_number: string | null;
+  diagnosis?: string;
+  observations?: string;
+  consultation_id?: string;
+  items?: Item[];
+}
+export function ClinicalSummary({ value: v }: { value: ClinicalDetails }) {
+  return (
+    <div>
+      <p>
+        {v.clinic} · {v.patient} · {v.health_id}
+      </p>
+      {v.registration_number && (
+        <p>Clinician registration · {v.registration_number}</p>
+      )}
+      {v.diagnosis && (
+        <p>
+          <strong>Diagnosis</strong> · {v.diagnosis}
+        </p>
+      )}
+      {v.observations && (
+        <p>
+          <strong>Observations</strong> · {v.observations}
+        </p>
+      )}
+      {v.items?.map((item, i) => (
+        <dl key={i}>
+          {fields
+            .filter((k) => item[k])
+            .map((k) => (
+              <div key={k}>
+                <dt>{k[0].toUpperCase() + k.slice(1)}</dt>
+                <dd>{item[k]}</dd>
+              </div>
+            ))}
+        </dl>
+      ))}
+    </div>
+  );
+}
+export function ConsultationForm({
+  canPrescribe,
+  from,
+  until,
+  save,
+}: {
+  canPrescribe: boolean;
+  from: string;
+  until: string;
+  save: (body: unknown) => Promise<void>;
+}) {
+  const [open, setOpen] = useState(false),
+    [lines, setLines] = useState<string[]>([]),
+    [busy, setBusy] = useState(false),
+    [message, setMessage] = useState(""),
+    [key, setKey] = useState("");
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    setBusy(true);
+    setMessage("");
+    try {
+      await save({
+        submission_id: key,
+        ...Object.fromEntries(
+          ["date", "complaint", "diagnosis", "notes", "observations"].map(
+            (k) => [k, f.get(k)],
+          ),
+        ),
+        items: lines.map((id) =>
+          Object.fromEntries(fields.map((k) => [k, f.get(id + k)])),
+        ),
+      });
+      setOpen(false);
+      setMessage("Consultation saved to the patient wallet.");
+    } catch (err) {
+      setMessage((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="profile">
+      {message && <p role="status">{message}</p>}
+      {!open ? (
+        <button
+          className="primary"
+          onClick={() => {
+            setKey(crypto.randomUUID());
+            setLines([]);
+            setMessage("");
+            setOpen(true);
+          }}
+        >
+          Start consultation
+        </button>
+      ) : (
+        <form onSubmit={submit}>
+          <h3>Consultation</h3>
+          <label>
+            Consultation date
+            <input required name="date" type="date" min={from} max={until} />
+          </label>
+          {[
+            ["Chief complaint", "complaint"],
+            ["Diagnosis", "diagnosis"],
+          ].map(([l, k]) => (
+            <label key={k}>
+              {l}
+              <input required maxLength={200} name={k} />
+            </label>
+          ))}
+          <label>
+            Clinical notes
+            <textarea name="notes" maxLength={10000} />
+          </label>
+          <label>
+            Observations
+            <textarea name="observations" maxLength={2000} />
+          </label>
+          {lines.map((id, i) => (
+            <fieldset key={id}>
+              <legend>Prescription item {i + 1}</legend>
+              {fields.map((k) => (
+                <label key={k}>
+                  {k[0].toUpperCase() + k.slice(1)}
+                  <input
+                    name={id + k}
+                    required={k !== "instructions"}
+                    maxLength={k === "instructions" ? 1000 : 200}
+                  />
+                </label>
+              ))}
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => setLines(lines.filter((x) => x !== id))}
+              >
+                Remove item
+              </button>
+            </fieldset>
+          ))}
+          {canPrescribe && lines.length < 30 && (
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => setLines([...lines, crypto.randomUUID()])}
+            >
+              Add prescription item
+            </button>
+          )}
+          <div className="btnrow">
+            <button disabled={busy} className="primary">
+              {lines.length
+                ? "Complete consultation and issue prescription"
+                : "Complete consultation"}
+            </button>
+            <button
+              disabled={busy}
+              type="button"
+              className="secondary"
+              onClick={() => setOpen(false)}
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+    </div>
+  );
+}

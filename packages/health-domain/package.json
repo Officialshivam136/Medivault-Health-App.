@@ -1,0 +1,10 @@
+{
+  "name": "@medivault/health-domain",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./model": "./model.ts",
+    "./seed": "./seed.json",
+    "./consent": "./consent.mjs"
+  }
+}

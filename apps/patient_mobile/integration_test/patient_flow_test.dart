@@ -1,0 +1,295 @@
+import 'dart:convert';
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:medivault_patient/api.dart';
+import 'package:medivault_patient/main.dart';
+import 'package:medivault_patient/records.dart';
+
+class TestFiles extends PatientFiles {
+  final image = base64Decode(
+    'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADklEQVQImWP4DwYMEAoAU7oL9W/sIDEAAAAASUVORK5CYII=',
+  );
+  Uint8List? savedBytes;
+  String? savedName;
+
+  @override
+  Future<Attachment> pick() async => Attachment('sample-report.png', image);
+
+  @override
+  Future<bool> save(String name, Uint8List bytes, String mime) async {
+    savedName = name;
+    savedBytes = bytes;
+    return true;
+  }
+}
+
+void main() => patientFlow();
+
+void patientFlow({bool headless = false}) {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  const fixturePhone = String.fromEnvironment('TEST_DOCTOR_PHONE');
+
+  testWidgets(
+    'patient registers, manages medications, and uses the live wallet and consent APIs',
+    (tester) async {
+      if (headless) FlutterSecureStorage.setMockInitialValues({});
+      tester.testTextInput.register();
+      const doctorPhone = fixturePhone;
+      const doctorPassword = String.fromEnvironment('TEST_DOCTOR_PASSWORD');
+      expect(
+        doctorPhone,
+        isNotEmpty,
+        reason: 'Run the mobile integration fixture first.',
+      );
+      final dio = Dio(
+        BaseOptions(baseUrl: apiBase, headers: {'X-Client': 'mobile'}),
+      );
+      addTearDown(() => dio.close(force: true));
+      final random = Random.secure();
+      final phone = '81${List.generate(8, (_) => random.nextInt(10)).join()}';
+      final password = List.generate(
+        24,
+        (_) => random.nextInt(36).toRadixString(36),
+      ).join();
+
+      Options bearer(String token) =>
+          Options(headers: {'Authorization': 'Bearer $token'});
+      final files = TestFiles();
+      const storage = FlutterSecureStorage();
+      await storage.delete(key: 'medivault_patient_session');
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [filesProvider.overrideWithValue(files)],
+          child: const MediVault(),
+        ),
+      );
+
+      Future<void> until(Finder finder) async {
+        for (var i = 0; i < 120; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+          if (finder.evaluate().isNotEmpty) return;
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        }
+        fail('Missing expected widget: $finder');
+      }
+
+      Future<void> tap(Finder finder) async {
+        await until(finder);
+        await tester.ensureVisible(finder);
+        await tester.pumpAndSettle(
+          const Duration(milliseconds: 100),
+          EnginePhase.sendSemanticsUpdate,
+          const Duration(seconds: 12),
+        );
+        await tester.tap(finder);
+        await tester.pumpAndSettle(
+          const Duration(milliseconds: 100),
+          EnginePhase.sendSemanticsUpdate,
+          const Duration(seconds: 12),
+        );
+      }
+
+      await until(find.byKey(const Key('login-phone')));
+      await tap(find.text('Create a patient account'));
+      await tester.enterText(
+        find.byKey(const Key('register-name')),
+        'Synthetic mobile patient',
+      );
+      await tester.enterText(find.byKey(const Key('login-phone')), phone);
+      await tester.enterText(find.byKey(const Key('login-password')), password);
+      await tap(find.text('Create account'));
+      await until(find.text('Synthetic mobile patient'));
+      final patientToken = (await storage.read(
+        key: 'medivault_patient_session',
+      ))!;
+      final patient = bearer(patientToken);
+      final doctor = bearer(
+        (await dio.post(
+              '/auth/login',
+              data: {'phone': doctorPhone, 'password': doctorPassword},
+            )).data['access_token']
+            as String,
+      );
+      final healthId =
+          (await dio.get('/me', options: patient)).data['health_id'] as String;
+
+      Future<String> request(
+        String purpose,
+        List<String> categories,
+        bool treatment,
+      ) async =>
+          (await dio.post(
+                '/consents',
+                options: doctor,
+                data: {
+                  'health_id': healthId,
+                  'purpose': purpose,
+                  'categories': categories,
+                  'from': '2025-01-01',
+                  'until': '2099-12-31',
+                  'expiry': '2099-12-31',
+                  'allow_treatment': treatment,
+                },
+              )).data['id']
+              as String;
+
+      final treatment = await request('Prescription follow-up', [
+        'Consultation',
+        'Prescription',
+      ], true);
+      await dio.post(
+        '/consents/$treatment/decision',
+        options: patient,
+        data: {'status': 'Approved'},
+      );
+      await dio.post(
+        '/consents/$treatment/consultations',
+        options: doctor,
+        data: {
+          'submission_id': healthId
+              .substring(3)
+              .replaceFirstMapped(
+                RegExp(r'(.{8})(.{4})(.{4})(.{4})(.{12})'),
+                (m) =>
+                    '${m[1]}-${m[2]}-4${m[3]!.substring(1)}-8${m[4]!.substring(1)}-${m[5]}',
+              )
+              .toLowerCase(),
+          'date': '2026-01-01',
+          'complaint': 'Synthetic visit',
+          'diagnosis': 'Sample finding',
+          'notes': 'Sample note',
+          'observations': '',
+          'items': [
+            {
+              'medicine': 'Synthetic medicine',
+              'strength': 'Sample strength',
+              'dose': 'Sample dose',
+              'frequency': 'Sample frequency',
+              'route': 'Sample route',
+              'duration': 'Sample duration',
+              'instructions': 'Sample instructions',
+            },
+          ],
+        },
+      );
+      final grant = await request('Mobile report review', [
+        'Lab report',
+      ], false);
+      final secondary = await request('Secondary report review', [
+        'Lab report',
+      ], false);
+
+      await tap(find.byTooltip('Refresh wallet'));
+      await tap(find.text('Prescriptions'));
+      await tap(find.text('Prescription · Synthetic visit'));
+      await until(find.text('Synthetic medicine'));
+      expect(find.text('Instructions · Sample instructions'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      await tap(find.text('Reports'));
+      await tap(find.text('Add record'));
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Record title'),
+        'Synthetic mobile report',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Provider'),
+        'Test clinic',
+      );
+      await tap(find.text('Choose document'));
+      await until(find.text('sample-report.png'));
+      await tap(find.text('Save record'));
+      await tap(find.text('Synthetic mobile report'));
+      await tap(find.text('Download document'));
+      await until(find.text('Document saved'));
+      expect(files.savedBytes, files.image);
+      expect(files.savedName, 'sample-report.png');
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      await tap(find.text('Medicines'));
+      await tap(find.text('Add medication'));
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Medication name'),
+        'Synthetic medication',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Strength'),
+        'Sample strength',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Frequency'),
+        'Sample frequency',
+      );
+      await tap(find.text('Save medication'));
+      await until(find.text('Synthetic medication'));
+      final [medication] =
+          (await dio.get('/medications', options: patient)).data as List;
+      expect(medication['active'], isTrue);
+      await tap(find.text('Mark as previous'));
+      await until(find.text('Mark as current'));
+      expect(
+        ((await dio.get('/medications', options: patient)).data as List)
+            .single['active'],
+        isFalse,
+      );
+      await tap(find.text('Access'));
+      final target = find.byKey(ValueKey(grant));
+      final approve = find.descendant(
+        of: target,
+        matching: find.text('Approve'),
+      );
+      await until(approve);
+      await tap(approve);
+      await tap(find.text('Confirm approve'));
+      final revoke = find.descendant(of: target, matching: find.text('Revoke'));
+      await until(revoke);
+      final scoped = await dio.get('/consents/$grant/records', options: doctor);
+      expect((scoped.data as List).single['title'], 'Synthetic mobile report');
+      await tap(revoke);
+      await tap(find.text('Confirm revoke'));
+      await until(find.descendant(of: target, matching: find.text('Revoked')));
+      final denied = await dio.get(
+        '/consents/$grant/records',
+        options: doctor.copyWith(validateStatus: (_) => true),
+      );
+      expect(denied.statusCode, 403);
+
+      final secondaryCard = find.byKey(ValueKey(secondary));
+      final reject = find.descendant(
+        of: secondaryCard,
+        matching: find.text('Reject'),
+      );
+      final scroll = find.byType(Scrollable);
+      tester.state<ScrollableState>(scroll).position.jumpTo(0);
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(reject, 150, scrollable: scroll);
+      await tap(reject);
+      await tap(find.text('Confirm reject'));
+      await until(find.text('Denied'));
+
+      await tap(find.byTooltip('Sign out'));
+      await until(find.byKey(const Key('login-phone')));
+      expect(await storage.read(key: 'medivault_patient_session'), isNull);
+      await tester.enterText(find.byKey(const Key('login-phone')), phone);
+      await tester.enterText(find.byKey(const Key('login-password')), password);
+      await tap(find.text('Sign in'));
+      await tap(find.text('Medicines'));
+      await until(find.text('Mark as current'));
+      await tap(find.text('Mark as current'));
+      await until(find.text('Mark as previous'));
+      expect(find.text('Synthetic medication'), findsOneWidget);
+      await tap(find.byTooltip('Sign out'));
+      await until(find.byKey(const Key('login-phone')));
+    },
+    skip: fixturePhone.isEmpty,
+  );
+}

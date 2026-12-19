@@ -6,7 +6,7 @@ export async function api(path: string, body?: unknown) {
     body: body ? JSON.stringify(body) : undefined,
   });
   if (!res.ok) {
-    if (res.status === 401 && path !== "me" && path !== "auth/login")
+    if (res.status === 401 && path !== "me" && !path.startsWith("auth/"))
       window.location.reload();
     throw Error((await res.json()).message || "Service unavailable");
   }

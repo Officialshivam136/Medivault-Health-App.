@@ -17,7 +17,7 @@ export const applicationCols =
 export async function submitApplication(
   db: Pool,
   b: z.infer<typeof profile>,
-  identity: { id: string } | { name: string; phone: string; password: string },
+  identity: { id: string } | { name: string; phone: string; password: string; email?: string; emailVerified?: boolean },
 ) {
   const file = await decodeAttachment(b.document),
     c = await db.connect();
@@ -33,8 +33,8 @@ export async function submitApplication(
       doctor = identity.id;
     } else {
       const q = await c.query(
-        "insert into accounts(name,phone,password,role) values($1,$2,$3,'doctor') returning id",
-        [identity.name, identity.phone, identity.password],
+        "insert into accounts(name,phone,password,role,email,email_verified_at) values($1,$2,$3,'doctor',$4,$5) returning id",
+        [identity.name, identity.phone, identity.password, identity.email || null, identity.emailVerified ? new Date() : null],
       );
       doctor = q.rows[0].id;
     }

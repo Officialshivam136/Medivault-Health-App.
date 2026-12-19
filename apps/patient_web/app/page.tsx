@@ -70,6 +70,9 @@ export default function Live() {
   const hydrated = useHydrated();
   const [me, user] = useState<Account | null>(null),
     [register, signup] = useState(false),
+    [showPassword, setShowPassword] = useState(false),
+    [emailRequired, setEmailRequired] = useState(false),
+    [emailSent, setEmailSent] = useState(false),
     [section, tab] = useState("Overview"),
     [profile, setProfile] = useState<PatientProfile | null>(null),
     [query, setQuery] = useState(""),
@@ -115,6 +118,7 @@ export default function Live() {
       tab((s) => (s === "Billing" ? "Billing" : "Sharing"));
   }
   useEffect(() => {
+    api("auth/email/config").then((config) => setEmailRequired(config.required)).catch(() => {});
     Promise.resolve()
       .then(refresh)
       .catch((e) => {
@@ -186,7 +190,23 @@ export default function Live() {
     const f = new FormData(e.currentTarget),
       b = Object.fromEntries(f);
     run(async () => {
-      if (!me) await api(register ? "auth/register" : "auth/login", b);
+      if (!me) {
+        if (register && b.password !== b.confirm_password)
+          throw Error("Passwords do not match.");
+        delete b.confirm_password;
+        if (register && emailRequired) {
+          if (!emailSent) {
+            await api("auth/email/start", { email: b.email });
+            setEmailSent(true);
+            msg("Verification code sent. Check your email.");
+            return;
+          }
+          const verified = await api("auth/email/verify", { email: b.email, code: b.code });
+          b.verification_token = verified.verification_token;
+          delete b.code;
+        }
+        await api(register ? "auth/register" : "auth/login", b);
+      }
       else if (section === "Medications")
         await api("medications", { ...b, active: b.active === "true" });
       else if (section === "Records") {
@@ -381,7 +401,7 @@ export default function Live() {
           </p>
         )}
         {!me ? (
-          <div className="herogrid">
+          <div className="herogrid authgrid" data-mode={register ? "register" : "login"}>
             <section className="panel profile">
               <div className="panelhead">
                 <h2>{register ? "Patient registration" : "Sign in"}</h2>
@@ -391,6 +411,12 @@ export default function Live() {
                   <label>
                     Full name
                     <input name="name" required maxLength={200} />
+                  </label>
+                )}
+                {register && emailRequired && (
+                  <label>
+                    Email address
+                    <input name="email" type="email" autoComplete="email" required maxLength={254} readOnly={emailSent} />
                   </label>
                 )}
                 <label>
@@ -407,7 +433,7 @@ export default function Live() {
                   Password
                   <input
                     name="password"
-                    type="password"
+                    type={showPassword ? "text" : "password"}
                     minLength={10}
                     maxLength={128}
                     autoComplete={
@@ -416,6 +442,22 @@ export default function Live() {
                     required
                   />
                 </label>
+                <label className="auth-show-password">
+                  <input type="checkbox" checked={showPassword} onChange={(e) => setShowPassword(e.target.checked)} />
+                  Show password
+                </label>
+                {register && (
+                  <label>
+                    Confirm password
+                    <input name="confirm_password" type={showPassword ? "text" : "password"} autoComplete="new-password" minLength={10} maxLength={128} required />
+                  </label>
+                )}
+                {register && emailSent && (
+                  <label>
+                    Email verification code
+                    <input name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required />
+                  </label>
+                )}
                 {!register && (
                   <details>
                     <summary>Administrator sign-in</summary>
@@ -431,13 +473,14 @@ export default function Live() {
                   </details>
                 )}
                 <button disabled={busy || !hydrated} className="primary">
-                  {register ? "Create account" : "Sign in"}
+                  {register ? emailRequired && !emailSent ? "Send verification code" : "Create account" : "Sign in"}
                 </button>
                 <button
                   type="button"
                   className="textbtn"
                   onClick={() => {
                     signup(!register);
+                    setEmailSent(false);
                     msg("");
                   }}
                 >
@@ -452,8 +495,15 @@ export default function Live() {
             </section>
             <section className="welcome">
               <div className="welcomeinner">
-                <ShieldCheck />
-                <h2>Your health vault.</h2>
+                <span className="auth-emblem"><ShieldCheck size={28} /></span>
+                <p className="auth-eyebrow">Your health, in your hands</p>
+                <h2>{register ? "A home for your health history." : "Your health vault."}</h2>
+                <p>{register ? "Create your wallet and decide who can see your records." : "Your records, medications and care permissions in one place."}</p>
+                <div className="auth-preview" aria-hidden="true">
+                  <span className="auth-preview-line" />
+                  <span className="auth-preview-line short" />
+                  <div className="auth-preview-cards"><span>Medical records</span><span>Care access</span></div>
+                </div>
               </div>
             </section>
           </div>

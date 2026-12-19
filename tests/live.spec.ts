@@ -17,7 +17,8 @@ test("registration, record persistence and scoped clinician access through NestJ
     .click();
   await page.getByLabel("Full name").fill("Synthetic patient");
   await page.getByLabel("Mobile number").fill(patient);
-  await page.getByLabel("Password").fill(password);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByLabel("Confirm password").fill(password);
   await page
     .getByRole("button", { name: "Create account", exact: true })
     .click();
@@ -92,7 +93,7 @@ test("registration, record persistence and scoped clinician access through NestJ
   const clinician = await browser.newPage();
   await clinician.goto("/");
   await clinician.getByLabel("Mobile number").fill(doctor);
-  await clinician.getByLabel("Password").fill(password);
+  await clinician.getByLabel("Password", { exact: true }).fill(password);
   await clinician.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(
     clinician.getByText("Synthetic clinician", { exact: true }),
@@ -264,7 +265,7 @@ test("registration, record persistence and scoped clinician access through NestJ
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   await page.getByLabel("Mobile number").fill(patient);
-  await page.getByLabel("Password").fill(password);
+  await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.getByText("Synthetic lab result")).toBeVisible();
 });

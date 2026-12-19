@@ -8,6 +8,9 @@ Base path /api/v1. Send JSON request bodies with Content-Type application/json. 
 |POST /auth/login|phone, password|Patient or clinician session|
 |POST /auth/logout|Empty object|Session invalidated|
 |GET /me|Session|id, health_id, name, role, verified, clinic|
+|GET /auth/email/config|Public|Whether email verification is required for registration|
+|POST /auth/email/start|Public, email|Send a six-digit verification code to the email address|
+|POST /auth/email/verify|Public, email and code|Short-lived verification_token for registration|
 |GET /records|Patient session|Owned medical records|
 |POST /records|title, category, provider, date, optional note|Created record with id and patient-reported source|
 |GET /consents|Session|Own incoming or outgoing requests, including effective status|

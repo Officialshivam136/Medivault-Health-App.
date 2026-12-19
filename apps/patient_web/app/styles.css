@@ -929,3 +929,56 @@ legend {
 @media(max-width:420px){.allergy-fields {grid-template-columns: 1fr;}}
 .overview-actions {display:flex; justify-content:flex-end; margin:0 0 12px;}
 .dashboard-request + .dashboard-request {border-top:1px solid #ecf0eb;}
+/* Auth stage follows the supplied sliding-panel motion with MediVault content. */
+.authgrid { position: relative; align-items: stretch; }
+.authgrid .profile { position: relative; z-index: 1; }
+.authgrid .welcome {
+  background: radial-gradient(circle at 78% 18%, #a2d8b5 0, transparent 37%), linear-gradient(145deg, #174c3b, #2d7658);
+  border: 0;
+  color: #fff;
+  min-height: 450px;
+  transition: transform .65s cubic-bezier(.2,.85,.25,1), border-radius .65s;
+}
+.authgrid[data-mode="register"] .welcome { transform: translateX(-12px) scale(1.015); border-radius: 30px; }
+.authgrid .welcomeinner { width: 100%; padding: clamp(26px, 4vw, 52px); }
+.authgrid .welcome h2 { font-size: clamp(30px, 3vw, 43px); line-height: 1.08; max-width: 400px; }
+.authgrid .welcome p { color: #e4f2e9; max-width: 340px; line-height: 1.5; }
+.auth-emblem { width: 58px; height: 58px; border: 1px solid #a8d5bb; border-radius: 18px; display: grid; place-items: center; background: #ffffff21; margin-bottom: 26px; }
+.authgrid .auth-eyebrow { font-size: 12px; letter-spacing: .1em; text-transform: uppercase; margin-bottom: 13px; }
+.auth-preview { margin-top: 32px; padding: 20px; border: 1px solid #ffffff52; border-radius: 18px; background: #ffffff1c; box-shadow: 0 20px 35px #103b2c40; transform: rotate(-3deg); transition: transform .7s cubic-bezier(.2,.85,.25,1); }
+.authgrid[data-mode="register"] .auth-preview { transform: rotate(2deg) translateY(-8px); }
+.auth-preview-line { display: block; width: 68%; height: 8px; background: #ffffffb8; border-radius: 20px; margin-bottom: 11px; }
+.auth-preview-line.short { width: 42%; opacity: .55; }
+.auth-preview-cards { display: flex; gap: 9px; margin-top: 20px; flex-wrap: wrap; }
+.auth-preview-cards span { border-radius: 9px; padding: 9px 11px; background: #ffffffd9; color: #19513c; font-size: 11px; font-weight: 700; }
+.authgrid .profile form > label, .authgrid .profile form > details, .authgrid .profile form > button, .authgrid .profile form > a { animation: auth-rise .5s both; }
+.authgrid .profile form > :nth-child(2) { animation-delay: .06s; }
+.authgrid .profile form > :nth-child(3) { animation-delay: .12s; }
+.authgrid .profile form > :nth-child(4) { animation-delay: .18s; }
+.authgrid .profile form > :nth-child(5) { animation-delay: .24s; }
+.authgrid .profile form > :nth-child(6) { animation-delay: .3s; }
+@keyframes auth-rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: translateY(0); } }
+@media (max-width: 720px) { .authgrid .welcome { min-height: 280px; } .authgrid[data-mode="register"] .welcome { transform: none; } .auth-preview { display: none; } }
+@media (prefers-reduced-motion: reduce) { .authgrid .welcome, .auth-preview { transition: none; } .authgrid .profile form > * { animation: none; } }
+.doctor-onboarding { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(290px, 1fr); gap: 22px; align-items: start; }
+.doctor-form-stage .profile { max-width: none; animation: auth-rise .65s both; }
+.doctor-form-stage .profile form > label { animation: auth-rise .5s both; }
+.doctor-form-stage .profile form > label:nth-child(2) { animation-delay: .06s; }
+.doctor-form-stage .profile form > label:nth-child(3) { animation-delay: .12s; }
+.doctor-form-stage .profile form > label:nth-child(4) { animation-delay: .18s; }
+.doctor-form-stage .profile form > label:nth-child(5) { animation-delay: .24s; }
+.doctor-form-stage .profile form > label:nth-child(6) { animation-delay: .3s; }
+.doctor-stage { position: sticky; top: 26px; min-height: 480px; padding: clamp(28px, 4vw, 48px); overflow: hidden; border-radius: 28px; color: white; background: radial-gradient(circle at 83% 15%, #91ceac, transparent 36%), linear-gradient(150deg, #164633, #2a7256); animation: doctor-stage-enter .7s cubic-bezier(.2,.85,.25,1) both; }
+.doctor-stage-icon { display: grid; place-items: center; width: 62px; height: 62px; border: 1px solid #ffffff7a; border-radius: 20px; background: #ffffff20; margin-bottom: 28px; }
+.doctor-stage .auth-eyebrow { color: #d1f0de; letter-spacing: .1em; font-size: 12px; text-transform: uppercase; }
+.doctor-stage h2 { max-width: 340px; font-size: clamp(33px, 3vw, 43px); line-height: 1.08; letter-spacing: -.04em; margin: 10px 0 14px; }
+.doctor-stage > p:not(.auth-eyebrow) { max-width: 370px; line-height: 1.55; color: #e1eee6; }
+.doctor-stage-card { display: grid; gap: 8px; margin-top: 31px; padding: 16px; border: 1px solid #ffffff60; border-radius: 17px; background: #ffffff1c; transform: rotate(-2deg); animation: doctor-card-enter .75s .2s both; }
+.doctor-stage-card span { display: flex; align-items: center; gap: 12px; padding: 11px 10px; border-radius: 10px; background: #ffffffde; color: #1b503b; font-size: 12px; font-weight: 650; }
+.doctor-stage-card span svg:last-child { margin-left: auto; }
+@keyframes doctor-stage-enter { from { opacity: 0; transform: translateX(30px); } to { opacity: 1; transform: translateX(0); } }
+@keyframes doctor-card-enter { from { opacity: 0; transform: rotate(-6deg) translateY(18px); } to { opacity: 1; transform: rotate(-2deg) translateY(0); } }
+@media (max-width: 800px) { .doctor-onboarding { grid-template-columns: 1fr; } .doctor-stage { position: static; min-height: 0; } }
+@media (prefers-reduced-motion: reduce) { .doctor-form-stage .profile, .doctor-form-stage .profile form > label, .doctor-stage, .doctor-stage-card { animation: none; } }
+.profile form .auth-show-password { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 500; color: var(--muted); }
+.profile form .auth-show-password input { width: 16px; height: 16px; min-width: 16px; padding: 0; accent-color: var(--green); }

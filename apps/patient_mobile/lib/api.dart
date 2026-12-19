@@ -93,11 +93,13 @@ class PatientApi {
     String phone,
     String password, {
     String? name,
+    String? email,
+    String? verificationToken,
   }) async {
     try {
       final response = await _dio.post<Json>(
         name == null ? '/auth/login' : '/auth/register',
-        data: {'phone': phone, 'password': password, 'name': ?name},
+        data: {'phone': phone, 'password': password, 'name': ?name, 'email': ?email, 'verification_token': ?verificationToken},
         options: Options(headers: {'X-Client': 'mobile'}),
       );
       return response.data!['access_token'] as String;
@@ -112,6 +114,20 @@ class PatientApi {
       }
       rethrow;
     }
+  }
+
+  Future<bool> emailVerificationRequired() async {
+    final response = await _dio.get<Json>('/auth/email/config');
+    return response.data?['required'] == true;
+  }
+
+  Future<void> sendEmailCode(String email) async {
+    await _dio.post<Json>('/auth/email/start', data: {'email': email});
+  }
+
+  Future<String> verifyEmailCode(String email, String code) async {
+    final response = await _dio.post<Json>('/auth/email/verify', data: {'email': email, 'code': code});
+    return response.data!['verification_token'] as String;
   }
 
   Future<Patient> me() async {
@@ -251,9 +267,9 @@ class SessionController extends AsyncNotifier<Patient?> {
     }
   }
 
-  Future<void> login(String phone, String password, {String? name}) async {
+  Future<void> login(String phone, String password, {String? name, String? email, String? verificationToken}) async {
     final api = _api;
-    api.token = await api.authenticate(phone, password, name: name);
+    api.token = await api.authenticate(phone, password, name: name, email: email, verificationToken: verificationToken);
     try {
       final patient = await api.me();
       await _storage.write(key: _key, value: api.token);

@@ -128,13 +128,17 @@ class _SignInPageState extends ConsumerState<SignInPage> {
   final phone = TextEditingController(), password = TextEditingController();
   final form = GlobalKey<FormState>();
   final name = TextEditingController();
+  final email = TextEditingController(), code = TextEditingController();
   bool register = false;
+  bool emailSent = false;
   String? error;
   bool busy = false, hide = true;
 
   @override
   void dispose() {
     name.dispose();
+    email.dispose();
+    code.dispose();
     phone.dispose();
     password.dispose();
     super.dispose();
@@ -147,12 +151,26 @@ class _SignInPageState extends ConsumerState<SignInPage> {
       error = null;
     });
     try {
+      String? verificationToken;
+      if (register) {
+        final api = ref.read(apiProvider);
+        if (await api.emailVerificationRequired()) {
+          if (!emailSent) {
+            await api.sendEmailCode(email.text.trim());
+            if (mounted) setState(() => emailSent = true);
+            return;
+          }
+          verificationToken = await api.verifyEmailCode(email.text.trim(), code.text.trim());
+        }
+      }
       await ref
           .read(sessionProvider.notifier)
           .login(
             phone.text.trim(),
             password.text,
             name: register ? name.text.trim() : null,
+            email: register ? email.text.trim() : null,
+            verificationToken: verificationToken,
           );
     } catch (e) {
       if (mounted) setState(() => error = friendlyError(e));
@@ -213,6 +231,25 @@ class _SignInPageState extends ConsumerState<SignInPage> {
                             : null,
                       ),
                       const SizedBox(height: 14),
+                      TextFormField(
+                        controller: email,
+                        readOnly: emailSent,
+                        keyboardType: TextInputType.emailAddress,
+                        autofillHints: const [AutofillHints.email],
+                        decoration: const InputDecoration(labelText: 'Email address'),
+                        validator: (value) => value != null && value.isNotEmpty && value.contains('@') ? null : 'Enter your email address.',
+                      ),
+                      const SizedBox(height: 14),
+                      if (emailSent) ...[
+                        TextFormField(
+                          controller: code,
+                          keyboardType: TextInputType.number,
+                          maxLength: 6,
+                          decoration: const InputDecoration(labelText: 'Email verification code'),
+                          validator: (value) => RegExp(r'^\d{6}$').hasMatch(value ?? '') ? null : 'Enter the six-digit code.',
+                        ),
+                        const SizedBox(height: 14),
+                      ],
                     ],
                     TextFormField(
                       key: const Key('login-phone'),
@@ -274,7 +311,7 @@ class _SignInPageState extends ConsumerState<SignInPage> {
                       onPressed: busy ? null : submit,
                       child: Text(
                         register
-                            ? (busy ? 'Creating account…' : 'Create account')
+                            ? (busy ? 'Please wait…' : 'Create account')
                             : (busy ? 'Signing in…' : 'Sign in'),
                       ),
                     ),
@@ -283,6 +320,8 @@ class _SignInPageState extends ConsumerState<SignInPage> {
                           ? null
                           : () => setState(() {
                               register = !register;
+                              emailSent = false;
+                              code.clear();
                               error = null;
                               password.clear();
                             }),

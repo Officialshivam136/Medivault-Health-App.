@@ -31,13 +31,34 @@ export function DoctorForm({
 }) {
   const hydrated = useHydrated();
   const [busy, wait] = useState(false),
-    [error, fail] = useState("");
+    [error, fail] = useState(""),
+    [notice, setNotice] = useState(""),
+    [showPassword, setShowPassword] = useState(false),
+    [emailRequired, setEmailRequired] = useState(false),
+    [emailSent, setEmailSent] = useState(false);
+  useEffect(() => {
+    if (!resubmit) api("auth/email/config").then((config) => setEmailRequired(config.required)).catch(() => {});
+  }, [resubmit]);
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
     wait(true);
     fail("");
+    setNotice("");
     try {
+      if (!resubmit && f.get("password") !== f.get("confirm_password"))
+        throw Error("Passwords do not match.");
+      let verificationToken: string | undefined;
+      if (!resubmit && emailRequired) {
+        if (!emailSent) {
+          await api("auth/email/start", { email: f.get("email") });
+          setEmailSent(true);
+          setNotice("Verification code sent. Check your email.");
+          return;
+        }
+        const result = await api("auth/email/verify", { email: f.get("email"), code: f.get("code") });
+        verificationToken = result.verification_token;
+      }
       const file = f.get("document") as File;
       if (!file.size || file.size > 2097152)
         throw Error("Choose a document up to 2 MiB.");
@@ -59,6 +80,8 @@ export function DoctorForm({
               name: f.get("name"),
               phone: f.get("phone"),
               password: f.get("password"),
+              email: emailRequired ? f.get("email") : undefined,
+              verification_token: verificationToken,
               application,
             },
       );
@@ -78,11 +101,18 @@ export function DoctorForm({
               Full name
               <input name="name" required />
             </label>
+            {emailRequired && (
+              <label>
+                Email address
+                <input type="email" name="email" autoComplete="email" required maxLength={254} readOnly={emailSent} />
+              </label>
+            )}
             <label>
               Mobile number
               <input
                 type="tel"
                 name="phone"
+                autoComplete="tel"
                 required
                 pattern="[+]?[0-9]{10,15}"
               />
@@ -90,7 +120,7 @@ export function DoctorForm({
             <label>
               Password
               <input
-                type="password"
+                type={showPassword ? "text" : "password"}
                 name="password"
                 autoComplete="new-password"
                 minLength={10}
@@ -98,6 +128,20 @@ export function DoctorForm({
                 required
               />
             </label>
+            <label className="auth-show-password">
+              <input type="checkbox" checked={showPassword} onChange={(e) => setShowPassword(e.target.checked)} />
+              Show password
+            </label>
+            <label>
+              Confirm password
+              <input type={showPassword ? "text" : "password"} name="confirm_password" autoComplete="new-password" minLength={10} maxLength={128} required />
+            </label>
+            {emailSent && (
+              <label>
+                Email verification code
+                <input name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required />
+              </label>
+            )}
           </>
         )}
         {fields.map(([l, k]) => (
@@ -117,8 +161,9 @@ export function DoctorForm({
           <small>PDF, JPEG or PNG · Up to 2 MiB</small>
         </label>
         {error && <p role="alert">{error}</p>}
+        {notice && <p role="status">{notice}</p>}
         <button className="primary" disabled={busy || !hydrated}>
-          Submit for review
+          {emailRequired && !emailSent ? "Send verification code" : "Submit for review"}
         </button>
       </form>
     </section>

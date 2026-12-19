@@ -1,5 +1,10 @@
 CREATE TABLE IF NOT EXISTS accounts(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), health_id text UNIQUE NOT NULL DEFAULT ('MV-' || upper(replace(gen_random_uuid()::text,'-',''))), name text NOT NULL, phone text UNIQUE NOT NULL, password text NOT NULL, role text NOT NULL DEFAULT 'patient' CHECK(role IN ('patient','doctor')), verified boolean NOT NULL DEFAULT false, clinic text);
 CREATE TABLE IF NOT EXISTS sessions(token text PRIMARY KEY, account uuid NOT NULL REFERENCES accounts, expires timestamptz NOT NULL);
+CREATE TABLE IF NOT EXISTS auth_login_attempts(phone text PRIMARY KEY, failures integer NOT NULL DEFAULT 0, blocked_until timestamptz);
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS email text, ADD COLUMN IF NOT EXISTS email_verified_at timestamptz;
+CREATE UNIQUE INDEX IF NOT EXISTS accounts_email_unique ON accounts(lower(email)) WHERE email IS NOT NULL;
+CREATE TABLE IF NOT EXISTS email_verifications(email text PRIMARY KEY, code_hash text NOT NULL, proof_hash text, expires timestamptz NOT NULL, attempts integer NOT NULL DEFAULT 0, sent_at timestamptz NOT NULL DEFAULT now());
+ALTER TABLE email_verifications ADD COLUMN IF NOT EXISTS sent_at timestamptz NOT NULL DEFAULT now();
 CREATE TABLE IF NOT EXISTS records(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), patient uuid NOT NULL REFERENCES accounts, title text NOT NULL, category text NOT NULL, provider text NOT NULL, date date NOT NULL, note text NOT NULL DEFAULT '', source text NOT NULL DEFAULT 'Patient-reported');
 CREATE TABLE IF NOT EXISTS grants(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),patient uuid NOT NULL REFERENCES accounts,doctor uuid NOT NULL REFERENCES accounts,purpose text NOT NULL,categories text[] NOT NULL,start_date date NOT NULL,end_date date NOT NULL,expiry date NOT NULL,status text NOT NULL DEFAULT 'Pending');
 CREATE TABLE IF NOT EXISTS audit(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, actor uuid NOT NULL REFERENCES accounts,grant_id uuid REFERENCES grants,event text NOT NULL,at timestamptz NOT NULL DEFAULT now());

@@ -45,7 +45,8 @@ test("doctor applies, admin rejects and reviews corrected credentials, approved 
   await page.getByRole("link", { name: "Apply as a doctor" }).click();
   await page.getByLabel("Full name").fill(name);
   await page.getByLabel("Mobile number").fill(doctorPhone);
-  await page.getByLabel("Password").fill(password);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByLabel("Confirm password").fill(password);
   async function fillApplication() {
     for (const [k, v] of Object.entries({
       Specialization: "General medicine",
@@ -132,7 +133,7 @@ test("doctor applies, admin rejects and reviews corrected credentials, approved 
   const admin = await browser.newPage();
   await admin.goto("/");
   await admin.getByLabel("Mobile number").fill(adminPhone);
-  await admin.getByLabel("Password").fill(password);
+  await admin.getByLabel("Password", { exact: true }).fill(password);
   await admin.getByText("Administrator sign-in", { exact: true }).click();
   await admin
     .getByLabel("Authenticator code")

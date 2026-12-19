@@ -75,12 +75,15 @@ import {
 } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import type { Request, Response } from "express";
-import { randomBytes, createHash, scrypt, timingSafeEqual } from "node:crypto";
+import { randomBytes, randomInt, createHash, createHmac, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { readFileSync } from "node:fs";
 import { z } from "zod";
+import { emailVerificationEnabled, sendEmailCode } from "./email-verification.js";
 import { connect } from "./db.js";
 const db = await connect();
+if (process.env.NODE_ENV === "production" && !emailVerificationEnabled())
+  throw Error("Gmail verification credentials required in production.");
 await db.query(readFileSync(new URL("./schema.sql", import.meta.url), "utf8"));
 const derive = promisify(scrypt);
 const digest = (s: string) => createHash("sha256").update(s).digest("hex");
@@ -98,6 +101,15 @@ const credentials = z.object({
   phone: z.string().regex(/^\+?[0-9]{10,15}$/),
   password: z.string().min(10).max(128),
 });
+const emailAddress = z.email().max(254).transform((value) => value.toLowerCase());
+const emailHash = (value: string) => createHmac("sha256", process.env.GMAIL_SMTP_APP_PASSWORD || "local-unconfigured").update(value).digest("hex");
+async function requireEmailProof(email?: string, proof?: string) {
+  if (!emailVerificationEnabled()) return;
+  if (!email || !proof || !/^[a-f0-9]{64}$/.test(proof))
+    throw new ForbiddenException("Verify your email first.");
+  const q = await db.query("select 1 from email_verifications where email=$1 and proof_hash=$2 and expires>now()", [email, emailHash(proof)]);
+  if (!q.rowCount) throw new ForbiddenException("Email verification expired. Request a new code.");
+}
 const token = (r: Request) =>
   r.headers.authorization?.replace(/^Bearer /, "") ||
   r.headers.cookie?.match(/(?:^|; )mv_session=([a-f0-9]+)/)?.[1] ||
@@ -148,20 +160,49 @@ const recordCols =
   "id,title,category,provider,date::text,note,source,filename,mime,clinical";
 @Controller()
 class Api {
+  @Get("auth/email/config") emailConfig() {
+    return { required: emailVerificationEnabled() };
+  }
+
+  @Post("auth/email/start") async startEmail(@Req() r: Request, @Body() body: unknown) {
+    throttle(r);
+    if (!emailVerificationEnabled())
+      throw new HttpException("Email verification is unavailable.", 503);
+    const { email } = z.object({ email: emailAddress }).strict().parse(body);
+    const code = String(randomInt(100000, 1000000));
+    const queued = await db.query("insert into email_verifications(email,code_hash,expires) values($1,$2,now()+interval '10 minutes') on conflict(email) do update set code_hash=$2,proof_hash=null,expires=excluded.expires,attempts=0,sent_at=now() where email_verifications.sent_at<now()-interval '1 minute' returning email", [email, emailHash(code)]);
+    if (!queued.rowCount) throw new HttpException("Wait a minute before requesting another code.", 429);
+    await sendEmailCode(email, code);
+    return { sent: true };
+  }
+
+  @Post("auth/email/verify") async verifyEmail(@Req() r: Request, @Body() body: unknown) {
+    throttle(r);
+    const { email, code } = z.object({ email: emailAddress, code: z.string().regex(/^\d{6}$/) }).strict().parse(body);
+    const q = await db.query("update email_verifications set attempts=attempts+1 where email=$1 and expires>now() and attempts<5 returning code_hash", [email]);
+    if (!q.rowCount || q.rows[0].code_hash !== emailHash(code))
+      throw new UnauthorizedException("Invalid or expired verification code.");
+    const proof = randomBytes(32).toString("hex");
+    await db.query("update email_verifications set proof_hash=$2 where email=$1", [email, emailHash(proof)]);
+    return { verification_token: proof, expires_in: 600 };
+  }
+
   @Post("auth/register") async register(
     @Req() r: Request,
     @Res({ passthrough: true }) res: Response,
     @Body() body: unknown,
   ) {
     throttle(r);
-    const b = credentials.extend({ name: label }).strict().parse(body),
+    const b = credentials.extend({ name: label, email: emailAddress.optional(), verification_token: z.string().optional() }).strict().parse(body),
       salt = randomBytes(16).toString("hex"),
       hash = (await derive(b.password, salt, 64)) as Buffer;
+    await requireEmailProof(b.email, b.verification_token);
     const result = await db.query(
-      "insert into accounts(name,phone,password) values($1,$2,$3) on conflict(phone) do nothing returning id",
-      [b.name, b.phone, salt + ":" + hash.toString("hex")],
+      "insert into accounts(name,phone,password,email,email_verified_at) values($1,$2,$3,$4,$5) on conflict do nothing returning id",
+      [b.name, b.phone, salt + ":" + hash.toString("hex"), b.email || null, emailVerificationEnabled() ? new Date() : null],
     );
     if (!result.rowCount) throw new ConflictException("Account unavailable");
+    if (b.email) await db.query("delete from email_verifications where email=$1", [b.email]);
     return session(result.rows[0].id, r, res);
   }
 
@@ -172,16 +213,22 @@ class Api {
   ) {
     throttle(r);
     const b = credentials
-        .extend({ name: label, application: profile })
+        .extend({ name: label, application: profile, email: emailAddress.optional(), verification_token: z.string().optional() })
         .strict()
         .parse(body),
       salt = randomBytes(16).toString("hex"),
       hash = (await derive(b.password, salt, 64)) as Buffer;
+    await requireEmailProof(b.email, b.verification_token);
     const a = await submitApplication(db, b.application, {
       name: b.name,
       phone: b.phone,
       password: salt + ":" + hash.toString("hex"),
+      email: b.email,
+      emailVerified: emailVerificationEnabled(),
     });
+    if (b.email) {
+      await db.query("delete from email_verifications where email=$1", [b.email]);
+    }
     return session(a.doctor, r, res);
   }
   @Get("doctors/application") async ownApplication(@Req() r: Request) {
@@ -256,6 +303,12 @@ class Api {
     const b = credentials
       .extend({ code: z.string().max(6).optional() })
       .parse(body);
+    const lock = await db.query(
+      "select blocked_until from auth_login_attempts where phone=$1",
+      [b.phone],
+    );
+    if (lock.rows[0]?.blocked_until > new Date())
+      throw new HttpException("Try again in a few minutes", 429);
     const {
       rows: [a],
     } = await db.query(
@@ -266,8 +319,13 @@ class Api {
       ":",
     );
     const candidate = (await derive(b.password, salt, 64)) as Buffer;
-    if (!timingSafeEqual(candidate, Buffer.from(hash, "hex")) || !a)
+    if (!timingSafeEqual(candidate, Buffer.from(hash, "hex")) || !a) {
+      await db.query(
+        "insert into auth_login_attempts(phone,failures,blocked_until) values($1,1,null) on conflict(phone) do update set failures=case when auth_login_attempts.blocked_until<now() then 1 else auth_login_attempts.failures+1 end,blocked_until=case when auth_login_attempts.blocked_until<now() then null when auth_login_attempts.failures>=9 then now()+interval '5 minutes' else null end",
+        [b.phone],
+      );
       throw new UnauthorizedException("Invalid credentials");
+    }
     if (a.role === "admin") {
       const step =
         b.code && a.mfa_secret ? validStep(a.mfa_secret, b.code) : null;
@@ -282,6 +340,7 @@ class Api {
       )
         throw new UnauthorizedException("Enter a fresh authenticator code");
     }
+    await db.query("delete from auth_login_attempts where phone=$1", [b.phone]);
     return session(a.id, r, res);
   }
   @Post("auth/logout") async logout(

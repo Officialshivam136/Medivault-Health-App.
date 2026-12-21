@@ -160,6 +160,10 @@ const recordCols =
   "id,title,category,provider,date::text,note,source,filename,mime,clinical";
 @Controller()
 class Api {
+  @Get("health") async health() {
+    await db.query("select 1");
+    return { status: "ok" };
+  }
   @Get("auth/email/config") emailConfig() {
     return { required: emailVerificationEnabled() };
   }
@@ -1046,7 +1050,10 @@ app.useGlobalFilters({
     });
   },
 });
-await app.listen(Number(process.env.PORT || 43189), "127.0.0.1");
+await app.listen(
+  Number(process.env.PORT || 43189),
+  process.env.HOST || (process.env.NODE_ENV === "production" ? "0.0.0.0" : "127.0.0.1"),
+);
 
 const bill = () =>
   runBilling(db).catch(() => console.error("Clinic billing job failed"));

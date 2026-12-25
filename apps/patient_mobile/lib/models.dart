@@ -9,6 +9,65 @@ class Patient {
       Patient(json['name'] as String, json['health_id'] as String);
 }
 
+class Allergy {
+  Allergy.fromJson(Json json)
+    : name = json['name'] as String,
+      reaction = json['reaction'] as String,
+      severity = json['severity'] as String;
+
+  const Allergy(this.name, this.reaction, this.severity);
+  final String name, reaction, severity;
+  Json toJson() => {
+    'name': name,
+    'reaction': reaction,
+    'severity': severity,
+  };
+}
+
+class PatientProfile {
+  PatientProfile.fromJson(Json json)
+    : name = json['name'] as String,
+      phone = json['phone'] as String,
+      birthDate = json['birth_date'] as String?,
+      bloodGroup = json['blood_group'] as String?,
+      allergies = (json['allergies'] as List<dynamic>)
+          .map((item) => Allergy.fromJson(item as Json))
+          .toList();
+
+  final String name, phone;
+  final String? birthDate, bloodGroup;
+  final List<Allergy> allergies;
+}
+
+class AccessEvent {
+  AccessEvent.fromJson(Json json)
+    : id = json['id'] as String,
+      event = json['event'] as String,
+      at = DateTime.parse(json['at'] as String),
+      actor = json['actor'] as String,
+      actorRole = json['actor_role'] as String,
+      purpose = json['purpose'] as String,
+      clinic = json['clinic'] as String?;
+
+  final String id, event, actor, actorRole, purpose;
+  final String? clinic;
+  final DateTime at;
+}
+
+class PatientCondition {
+  PatientCondition.fromJson(Json json)
+    : id = json['id'] as String,
+      name = json['name'] as String,
+      status = json['status'] as String,
+      onsetDate = json['onset_date'] as String,
+      resolvedDate = json['resolved_date'] as String?,
+      note = json['note'] as String,
+      source = json['source'] as String;
+
+  final String id, name, status, onsetDate, note, source;
+  final String? resolvedDate;
+}
+
 class HealthRecord {
   HealthRecord.fromJson(Json json)
     : id = json['id'] as String,

@@ -66,6 +66,7 @@ import {
   Res,
   Body,
   Param,
+  Query,
   BadRequestException,
   UnauthorizedException,
   ForbiddenException,
@@ -191,6 +192,46 @@ class Api {
     return { verification_token: proof, expires_in: 600 };
   }
 
+  @Post("auth/password/reset") async resetPassword(
+    @Req() r: Request,
+    @Body() body: unknown,
+  ) {
+    throttle(r);
+    if (!emailVerificationEnabled())
+      throw new HttpException("Email verification is unavailable.", 503);
+    const b = z.object({
+      email: emailAddress,
+      verification_token: z.string().regex(/^[a-f0-9]{64}$/),
+      new_password: credentials.shape.password,
+    }).strict().parse(body);
+    const salt = randomBytes(16).toString("hex");
+    const hash = (await derive(b.new_password, salt, 64)) as Buffer;
+    const c = await db.connect();
+    try {
+      await c.query("begin");
+      const proof = await c.query(
+        "select proof_hash from email_verifications where email=$1 and expires>now() for update",
+        [b.email],
+      );
+      if (!proof.rowCount || proof.rows[0].proof_hash !== emailHash(b.verification_token))
+        throw new ForbiddenException("Verify your email first.");
+      const account = await c.query(
+        "update accounts set password=$2 where lower(email)=$1 and role in ('patient','doctor') returning id",
+        [b.email, salt + ":" + hash.toString("hex")],
+      );
+      if (!account.rowCount) throw new NotFoundException("Account unavailable");
+      await c.query("delete from sessions where account=$1", [account.rows[0].id]);
+      await c.query("delete from email_verifications where email=$1", [b.email]);
+      await c.query("commit");
+      return { reset: true };
+    } catch (error) {
+      await c.query("rollback");
+      throw error;
+    } finally {
+      c.release();
+    }
+  }
+
   @Post("auth/register") async register(
     @Req() r: Request,
     @Res({ passthrough: true }) res: Response,
@@ -266,6 +307,26 @@ class Api {
           " from doctor_applications v join accounts a on a.id=v.doctor order by (v.status='Pending') desc,v.submitted_at desc",
       )
     ).rows;
+  }
+  @Get("admin/audit/summary") async auditSummary(
+    @Req() r: Request,
+    @Query("days") days?: string,
+  ) {
+    await actor(r, "admin");
+    const windowDays = days === undefined ? 30 : Number(days);
+    if (!Number.isInteger(windowDays) || windowDays < 1 || windowDays > 90)
+      throw new BadRequestException("Choose 1 to 90 days");
+    const [events, daily] = await Promise.all([
+      db.query(
+        "select event,count(*)::int as count,max(at) as last_at from audit where at>=now()-($1::int*interval '1 day') group by event order by count(*) desc,event",
+        [windowDays],
+      ),
+      db.query(
+        "select at::date::text as day,count(*)::int as count from audit where at>=now()-($1::int*interval '1 day') group by at::date order by at::date desc",
+        [windowDays],
+      ),
+    ]);
+    return { days: windowDays, events: events.rows, daily: daily.rows };
   }
   @Get("admin/doctor-applications/:id/document") async evidence(
     @Req() r: Request,
@@ -369,6 +430,36 @@ class Api {
   ) {
     const patient = await actor(r, "patient");
     return saveProfile(db, patient.id, patientProfileInput.parse(body));
+  }
+  @Get("patients/me/access-history") async accessHistory(
+    @Req() r: Request,
+    @Query("before") before?: string,
+  ) {
+    const patient = await actor(r, "patient");
+    if (
+      before !== undefined &&
+      (!/^\d{1,19}$/.test(before) || BigInt(before) > 9223372036854775807n)
+    )
+      throw new BadRequestException("Invalid cursor");
+    const rows = (
+      await db.query(
+        `select h.id::text,h.event,h.at,a.name as actor,a.role as actor_role,
+                g.purpose,g.categories,coalesce(o.name,a.clinic) as clinic
+         from audit h
+         join grants g on g.id=h.grant_id
+         join accounts a on a.id=h.actor
+         left join organization_memberships m on m.id=g.membership_id
+         left join organizations o on o.id=m.organization
+         where g.patient=$1 and ($2::bigint is null or h.id<$2::bigint)
+         order by h.id desc limit 51`,
+        [patient.id, before || null],
+      )
+    ).rows;
+    const events = rows.slice(0, 50);
+    return {
+      events,
+      next_cursor: rows.length > 50 ? events[events.length - 1].id : null,
+    };
   }
   @Get("records") async records(@Req() r: Request) {
     const a = await actor(r, "patient");
@@ -786,9 +877,9 @@ class Api {
           allow_treatment: z.boolean().default(false),
           purpose: label,
           categories: z
-            .array(z.union([categories, z.literal("Medication")]))
+            .array(z.union([categories, z.literal("Medication"), z.literal("Allergy"), z.literal("Condition")]))
             .min(1)
-            .max(8),
+            .max(10),
           from: z.iso.date(),
           until: z.iso.date(),
           expiry: z.iso.date(),
@@ -837,6 +928,12 @@ class Api {
       async (c, g) => recordEncounter(c, id, g, b),
       true,
     );
+  }
+  @Get("consents/:id/access-status") async accessStatus(
+    @Req() r: Request,
+    @Param("id") id: string,
+  ) {
+    return withGrant(r, id, null, async () => ({ active: true }));
   }
   @Get("consents/:id/records") async shared(
     @Req() r: Request,
@@ -898,6 +995,52 @@ class Api {
       )
     ).rows;
   }
+  @Get("conditions") async ownConditions(@Req() r: Request) {
+    const a = await actor(r, "patient");
+    return (
+      await db.query(
+        "select id,name,status,onset_date::text,resolved_date::text,note,'Patient-reported' as source from conditions where patient=$1 order by onset_date desc,id",
+        [a.id],
+      )
+    ).rows;
+  }
+  @Post("conditions") async addCondition(@Req() r: Request, @Body() body: unknown) {
+    const a = await actor(r, "patient");
+    const b = z.object({
+      name: label,
+      onset_date: z.iso.date(),
+      note: z.string().trim().max(2000).default(""),
+    }).strict().parse(body);
+    if (b.onset_date > new Date().toISOString().slice(0, 10))
+      throw new BadRequestException("Onset date cannot be in the future");
+    return (
+      await db.query(
+        "insert into conditions(patient,name,status,onset_date,note) values($1,$2,'Active',$3,$4) returning id,name,status,onset_date::text,resolved_date::text,note,'Patient-reported' as source",
+        [a.id, b.name, b.onset_date, b.note],
+      )
+    ).rows[0];
+  }
+  @Post("conditions/:id/status") async conditionStatus(
+    @Req() r: Request,
+    @Param("id") id: string,
+    @Body() body: unknown,
+  ) {
+    const a = await actor(r, "patient");
+    const b = z.object({
+      status: z.enum(["Active", "Resolved"]),
+      resolved_date: z.iso.date().optional(),
+    }).strict().parse(body);
+    if (b.status === "Resolved" && !b.resolved_date)
+      throw new BadRequestException("Resolution date required");
+    if (b.resolved_date && b.resolved_date > new Date().toISOString().slice(0, 10))
+      throw new BadRequestException("Resolution date cannot be in the future");
+    const q = await db.query(
+      "update conditions set status=$3,resolved_date=case when $3='Resolved' then $4::date else null end where id=$1 and patient=$2 and ($3='Active' or $4::date>=onset_date) returning id,name,status,onset_date::text,resolved_date::text,note,'Patient-reported' as source",
+      [z.uuid().parse(id), a.id, b.status, b.resolved_date || null],
+    );
+    if (!q.rowCount) throw new NotFoundException();
+    return q.rows[0];
+  }
   @Post("medications") async addMed(@Req() r: Request, @Body() body: unknown) {
     const a = await actor(r, "patient");
     const b = z
@@ -949,6 +1092,33 @@ class Api {
       ).rows;
     });
   }
+  @Get("consents/:id/allergies") async sharedAllergies(
+    @Req() r: Request,
+    @Param("id") id: string,
+  ) {
+    return withGrant(r, id, "Viewed allergies", async (c, v) => {
+      if (!v.categories.includes("Allergy")) throw new ForbiddenException();
+      const result = await c.query(
+        "select allergies from patient_profiles where patient_id=$1",
+        [v.patient],
+      );
+      return result.rows[0]?.allergies ?? [];
+    });
+  }
+  @Get("consents/:id/conditions") async sharedConditions(
+    @Req() r: Request,
+    @Param("id") id: string,
+  ) {
+    return withGrant(r, id, "Viewed conditions", async (c, v) => {
+      if (!v.categories.includes("Condition")) throw new ForbiddenException();
+      return (
+        await c.query(
+          "select id,name,status,onset_date::text,resolved_date::text,note,'Patient-reported' as source from conditions where patient=$1 and onset_date between $2 and $3 order by onset_date desc,id",
+          [v.patient, v.start_date, v.end_date],
+        )
+      ).rows;
+    });
+  }
 }
 const medCols =
   "id,name,strength,frequency,start_date::text,active,'Patient-reported' AS source";
@@ -964,7 +1134,7 @@ function sendFile(
 async function withGrant<T>(
   r: Request,
   id: string,
-  event: string,
+  event: string | null,
   fn: (
     c: PoolClient,
     v: {
@@ -1000,11 +1170,13 @@ async function withGrant<T>(
       v.organization = m.rows[0].name;
     }
     const result = await fn(c, v);
-    await c.query("insert into audit(actor,grant_id,event) values($1,$2,$3)", [
-      a.id,
-      id,
-      event,
-    ]);
+    if (event) {
+      await c.query("insert into audit(actor,grant_id,event) values($1,$2,$3)", [
+        a.id,
+        id,
+        event,
+      ]);
+    }
     await c.query("commit");
     return result;
   } catch (e) {

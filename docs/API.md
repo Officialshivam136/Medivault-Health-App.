@@ -11,14 +11,25 @@ Base path /api/v1. Send JSON request bodies with Content-Type application/json. 
 |GET /auth/email/config|Public|Whether email verification is required for registration|
 |POST /auth/email/start|Public, email|Send a six-digit verification code to the email address|
 |POST /auth/email/verify|Public, email and code|Short-lived verification_token for registration|
+|POST /auth/password/reset|Verified email token and new_password|Rotate patient or doctor password and invalidate all sessions|
 |GET /records|Patient session|Owned medical records|
 |POST /records|title, category, provider, date, optional note|Created record with id and patient-reported source|
 |GET /consents|Session|Own incoming or outgoing requests, including effective status|
 |POST /consents|Verified doctor session, health_id, purpose, categories array, from, until, expiry|id and Pending status|
 |POST /consents/{id}/decision|Patient session, status (Approved, Denied or Revoked)|New status|
 |GET /consents/{id}/records|Requesting doctor session|Records within that approved grant|
+|GET /consents/{id}/access-status|Requesting doctor session|`active: true` while approved, unexpired and affiliated; no clinical data returned|
+|GET /patients/me/access-history|Patient session, optional `before` event cursor|Up to 50 own consent decisions and successful clinician access events; `next_cursor` for older events|
+|GET /consents/{id}/allergies|Requesting doctor session with Allergy category|Patient-reported allergies within an active grant|
+|GET /conditions|Patient session|Own patient-reported conditions|
+|GET /admin/audit/summary?days=30|Administrator session with MFA, 1–90 days|Aggregate event counts and daily activity without patient record contents|
+|POST /conditions|Patient session, name, onset_date, optional note|New Active condition|
+|POST /conditions/{id}/status|Patient session, status and resolved_date when resolving|Updated own condition|
+|GET /consents/{id}/conditions|Requesting doctor session with Condition category|Approved patient-reported conditions with onset inside the grant date range|
 
 For browser clients, session creation sets an HttpOnly, SameSite=Strict cookie. For native clients, send X-Client: mobile on registration or login. Store the returned access_token in platform secure storage and send Authorization: Bearer TOKEN on subsequent calls. Sessions expire after one hour. On 401, clear the local session and sign in again. Native apps need only HTTPS and JSON to consume these endpoints.
+
+The password reset flow uses POST /auth/email/start, POST /auth/email/verify and then POST /auth/password/reset with `email`, `verification_token` and `new_password` (10–128 characters). It is available only when email delivery is configured. Successful reset consumes the proof and invalidates existing sessions. Administrator passwords are excluded from this self-service flow.
 
 Categories are Lab report, Consultation, Prescription, Imaging, Discharge summary, Diagnosis and Surgery. Use the opaque health_id to identify a patient when requesting consent. Clinical reads use the grant ID and authenticated requesting clinician. The server checks the effective status, date range, record categories, expiry and clinician identity inside the same transaction that records the access event. The grant carries a single declared purpose.
 
@@ -33,6 +44,12 @@ GET /records/{recordId}/document returns the owning patient's file as a binary d
 GET /medications lists the patient's medication statements. POST /medications takes name, strength, frequency, start_date (YYYY-MM-DD) and active (boolean). POST /medications/{id}/status takes active. Statements carry patient-reported provenance. Uploading a prescription does not create a medication statement.
 
 A clinician must request the separate Medication category to use GET /consents/{grantId}/medications. The grant date range selects statements by start_date, regardless of current or previous status. A report or prescription category authorizes matching records and their attachments. The session cookie and native bearer-token conventions apply to all these routes.
+
+A clinician must request the separate Allergy category to use GET /consents/{grantId}/allergies. Allergies are patient-reported profile data and are not limited by the grant's record date range. Both medication and allergy reads check current consent and write a patient-visible audit event. The patient can read these events through GET /patients/me/access-history. An unapproved category or revoked grant returns 403.
+
+The clinician web app checks GET /consents/{grantId}/access-status while a record view is open. This validates the grant without re-reading clinical information or adding duplicate audit events. Revocation makes this check return 403 and clears the open view.
+
+Conditions use a separate Condition category. The patient can add a condition and mark it Resolved or Active; these entries retain patient-reported provenance. Clinician reads select conditions by onset_date within the approved range, check the current grant, and write an audit event. A consultation diagnosis remains a clinician-authored record and is not automatically turned into a patient-reported condition.
 
 The local MVP stores original file bytes in PostgreSQL. Parser validation is implemented. Private object storage, malware scanning, and document versioning remain deployment milestones.
 ## Complete a consultation

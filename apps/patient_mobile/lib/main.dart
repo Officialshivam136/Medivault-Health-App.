@@ -7,6 +7,8 @@ import 'api.dart';
 import 'models.dart';
 import 'medications.dart';
 import 'records.dart';
+import 'profile.dart';
+import 'reset_password.dart';
 
 void main() => runApp(const ProviderScope(child: MediVault()));
 
@@ -19,13 +21,15 @@ final routerProvider = Provider<GoRouter>((ref) {
   );
   final router = GoRouter(
     initialLocation: '/',
-    redirect: (_, state) => !signedIn && state.uri.path != '/' ? '/' : null,
+    redirect: (_, state) => !signedIn && !['/', '/reset-password'].contains(state.uri.path) ? '/' : null,
     routes: [
+      GoRoute(path: '/reset-password', builder: (_, _) => const ResetPasswordPage()),
       GoRoute(
         path: '/',
         builder: (_, _) => const SessionGate(),
         routes: [
           GoRoute(path: 'report', builder: (_, _) => const UploadPage()),
+          GoRoute(path: 'profile', builder: (_, _) => const ProfilePage()),
           GoRoute(
             path: 'record',
             builder: (_, state) {
@@ -331,6 +335,11 @@ class _SignInPageState extends ConsumerState<SignInPage> {
                             : 'Create a patient account',
                       ),
                     ),
+                    if (!register)
+                      TextButton(
+                        onPressed: () => context.push('/reset-password'),
+                        child: const Text('Forgot password?'),
+                      ),
                   ],
                 ),
               ),
@@ -368,6 +377,11 @@ class _WalletPageState extends ConsumerState<WalletPage> {
       appBar: AppBar(
         title: const Text('MediVault'),
         actions: [
+          IconButton(
+            onPressed: () => context.push('/profile'),
+            tooltip: 'Profile and access history',
+            icon: const Icon(Icons.person_outline),
+          ),
           IconButton(
             onPressed: refresh,
             tooltip: 'Refresh wallet',

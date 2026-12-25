@@ -2,7 +2,7 @@
 
 A patient health wallet and clinician workspace with patient-controlled record sharing, structured prescriptions, and clinic subscription billing. The repository includes a Next.js web app, a Flutter patient app, and a NestJS API backed by PostgreSQL.
 
-[Quick start](#quick-start) · [Try the workflow](#try-the-workflow) · [Flutter setup](apps/patient_mobile/README.md) · [API reference](docs/API.md) · [Operator guide](docs/OPERATIONS.md)
+[Quick start](#quick-start) · [Try the workflow](#try-the-workflow) · [Flutter setup](apps/patient_mobile/README.md) · [API reference](docs/API.md) · [MVP status](docs/MVP_STATUS.md) · [Operator guide](docs/OPERATIONS.md)
 
 ![MediVault patient demo showing health ID, recent records, medication, and access requests](docs/images/patient-wallet.webp)
 
@@ -12,7 +12,7 @@ A patient health wallet and clinician workspace with patient-controlled record s
 
 | Workspace | Features |
 | --- | --- |
-| **Patients** | Create a health wallet, upload and download medical records, track current and previous medications, and approve, deny, or revoke clinician access. Read clinician-authored prescriptions in the wallet. |
+| **Patients** | Create a health wallet, recover access through verified email, upload and download medical records, track current and previous medications, record allergies and conditions, and approve, deny, or revoke clinician access. Review data access history and clinician-authored prescriptions. |
 | **Clinicians** | Apply for verification, request scoped access, and record consultations and prescriptions with explicit treatment permission. |
 | **Administrators** | Review clinician applications, manage clinics and memberships, and create, assign, renew, or cancel subscription plans. |
 | **Clinic billing** | Review invoices, delegate billing access, and exercise hosted payments, autopay, refunds, and GST document workflows in test mode. |
@@ -75,7 +75,7 @@ flutter devices
 flutter run
 ```
 
-The [mobile setup guide](apps/patient_mobile/README.md) covers Android emulator routing, USB forwarding, HTTPS configuration, and building the APK.
+The [mobile setup guide](apps/patient_mobile/README.md) covers Android emulator routing, USB forwarding, HTTPS configuration, and building the APK. The patient app also provides profile, allergy, condition, and access-history screens against the same API.
 
 ## Try the workflow
 

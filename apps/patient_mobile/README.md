@@ -1,6 +1,6 @@
 # MediVault Patient
 
-The native Flutter client uses the existing NestJS /api/v1 endpoints and PostgreSQL data. The app supports patient registration, sign-in, session restore, a health wallet with the patient's MediVault ID, reports, structured prescriptions, current and previous patient-reported medications, and doctor access approvals, denials and revocations. Patients can upload a PDF, JPEG or PNG and download attachments using the system picker. Image attachments also support in-app preview.
+The native Flutter client uses the existing NestJS /api/v1 endpoints and PostgreSQL data. The app supports patient registration, sign-in, session restore, a health wallet with the patient's MediVault ID, reports, structured prescriptions, current and previous patient-reported medications, profile details, allergies, conditions, access history, and doctor access approvals, denials and revocations. Patients can upload a PDF, JPEG or PNG and download attachments using the system picker. Image attachments also support in-app preview.
 
 ## Run locally
 
@@ -15,7 +15,7 @@ The default debug origin is http://127.0.0.1:43189 for Windows and the iOS simul
 
 Supply the origin without /api/v1. Release builds require HTTPS. Android cleartext is allowed by the debug manifest. Use HTTPS for testing on iOS when ATS rejects the local origin. iOS setup requires macOS, Xcode and developer signing.
 
-Choose Create a patient account to register directly in the app, or sign in with an existing MediVault account. Use Medicines to add an entry and move it between Current and Previous. Prescription documents remain in Prescriptions. Bearer credentials remain in platform secure storage. The app fetches records from the API and does not maintain an offline medical record cache. Files explicitly downloaded by the patient go to the location they select.
+Choose Create a patient account to register directly in the app, or sign in with an existing MediVault account. Forgot password uses a code sent to the verified account email when email delivery is configured. Use Medicines to add an entry and move it between Current and Previous. Open Profile to update birth date, blood group, allergies, and conditions or review access history. Prescription documents remain in Prescriptions. Bearer credentials remain in platform secure storage. The app fetches records from the API and does not maintain an offline medical record cache. Files explicitly downloaded by the patient go to the location they select.
 
 ## Verify
 

@@ -130,12 +130,80 @@ class PatientApi {
     return response.data!['verification_token'] as String;
   }
 
+  Future<void> resetPassword(String email, String proof, String newPassword) async {
+    await _dio.post<Json>('/auth/password/reset', data: {
+      'email': email,
+      'verification_token': proof,
+      'new_password': newPassword,
+    });
+  }
+
   Future<Patient> me() async {
     final json = (await _dio.get<Json>('/me', options: _auth)).data!;
     if (json['role'] != 'patient') {
       throw StateError('Sign in with a patient account to open the wallet.');
     }
     return Patient.fromJson(json);
+  }
+
+  Future<PatientProfile> profile() async {
+    final json = (await _dio.get<Json>('/patients/me/profile', options: _auth)).data!;
+    return PatientProfile.fromJson(json);
+  }
+
+  Future<PatientProfile> saveProfile({
+    required String name,
+    required String? birthDate,
+    required String? bloodGroup,
+    required List<Allergy> allergies,
+  }) async {
+    final json = (await _dio.post<Json>(
+      '/patients/me/profile',
+      data: {
+        'name': name,
+        'birth_date': birthDate,
+        'blood_group': bloodGroup,
+        'allergies': allergies.map((allergy) => allergy.toJson()).toList(),
+      },
+      options: _auth,
+    )).data!;
+    return PatientProfile.fromJson(json);
+  }
+
+  Future<List<AccessEvent>> accessHistory() async {
+    final json = (await _dio.get<Json>('/patients/me/access-history', options: _auth)).data!;
+    return (json['events'] as List<dynamic>)
+        .map((item) => AccessEvent.fromJson(item as Json))
+        .toList();
+  }
+
+  Future<List<PatientCondition>> conditions() async {
+    final rows = (await _dio.get<List<dynamic>>('/conditions', options: _auth)).data!;
+    return rows.map((item) => PatientCondition.fromJson(item as Json)).toList();
+  }
+
+  Future<void> addCondition({
+    required String name,
+    required String onsetDate,
+    required String note,
+  }) async {
+    await _dio.post<void>(
+      '/conditions',
+      data: {'name': name, 'onset_date': onsetDate, 'note': note},
+      options: _auth,
+    );
+  }
+
+  Future<void> setConditionStatus(PatientCondition condition) async {
+    final resolve = condition.status == 'Active';
+    await _dio.post<void>(
+      '/conditions/${Uri.encodeComponent(condition.id)}/status',
+      data: {
+        'status': resolve ? 'Resolved' : 'Active',
+        if (resolve) 'resolved_date': DateTime.now().toIso8601String().substring(0, 10),
+      },
+      options: _auth,
+    );
   }
 
   Future<void> signOut() async {
@@ -278,6 +346,11 @@ class SessionController extends AsyncNotifier<Patient?> {
       await _revoke();
       rethrow;
     }
+  }
+
+  void updatePatientName(String name) {
+    final patient = state.asData?.value;
+    if (patient != null) state = AsyncData(Patient(name, patient.healthId));
   }
 
   Future<void> _revoke() async {

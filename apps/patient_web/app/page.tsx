@@ -41,6 +41,16 @@ type RequestRow = Grant & {
   patient: string;
   organization_city?: string;
 };
+type AccessEvent = {
+  id: string;
+  event: string;
+  at: string;
+  actor: string;
+  actor_role: "patient" | "doctor";
+  purpose: string;
+  categories: string[];
+  clinic: string | null;
+};
 const categories = [
   "Lab report",
   "Consultation",
@@ -53,6 +63,8 @@ const categories = [
 import { useHydrated } from "../lib/use-hydrated";
 import { api } from "../lib/live-api";
 import { ClinicBilling } from "./billing";
+import { AuditSummary } from "./audit-summary";
+import { ConditionList, ConditionManager, type Condition } from "./conditions";
 import { SubscriptionManagement } from "./subscriptions";
 import { ClinicManagement } from "./organizations";
 import { ApplicationStatus, ReviewQueue } from "./verification";
@@ -64,6 +76,7 @@ import {
   patientTitles,
   patientDescriptions,
   type PatientProfile,
+  type Allergy,
 } from "./patient-dashboard";
 const patientIcons = [LayoutGrid, FolderClosed, Pill, ShieldCheck, Settings2];
 export default function Live() {
@@ -78,6 +91,8 @@ export default function Live() {
     [query, setQuery] = useState(""),
     [category, setCategory] = useState(""),
     [meds, setMeds] = useState<Med[]>([]),
+    [conditions, setConditions] = useState<Condition[]>([]),
+    [sharedConditions, setSharedConditions] = useState<Condition[]>([]),
     [sharedMeds, setSharedMeds] = useState<Med[]>([]),
     [records, setRecords] = useState<LiveRecord[]>([]),
     [memberships, setMemberships] = useState<
@@ -90,30 +105,38 @@ export default function Live() {
       }[]
     >([]),
     [grants, setGrants] = useState<RequestRow[]>([]),
+    [accessEvents, setAccessEvents] = useState<AccessEvent[]>([]),
+    [accessCursor, setAccessCursor] = useState<string | null>(null),
     [form, show] = useState(false),
     [message, msg] = useState(""),
     [busy, wait] = useState(false),
     [selected, select] = useState(""),
     [shared, view] = useState<LiveRecord[]>([]);
+  const [sharedAllergies, setSharedAllergies] = useState<Allergy[]>([]);
   async function refresh() {
     const a = await api("me");
     if (a.role === "admin" || (a.role === "doctor" && !a.verified)) {
       user(a);
       return;
     }
-    const [r, g, m, affiliations, details] = await Promise.all([
+    const [r, g, m, affiliations, details, history, conditionRows] = await Promise.all([
       a.role === "patient" ? api("records") : [],
       api("consents"),
       a.role === "patient" ? api("medications") : [],
       a.role === "doctor" ? api("organizations/memberships") : [],
       a.role === "patient" ? api("patients/me/profile") : null,
+      a.role === "patient" ? api("patients/me/access-history") : null,
+      a.role === "patient" ? api("conditions") : [],
     ]);
     user(a);
     setRecords(r);
     setMeds(m);
+    setConditions(conditionRows);
     setGrants(g);
     setMemberships(affiliations);
     setProfile(details);
+    setAccessEvents(history?.events ?? []);
+    setAccessCursor(history?.next_cursor ?? null);
     if (a.role === "doctor")
       tab((s) => (s === "Billing" ? "Billing" : "Sharing"));
   }
@@ -146,6 +169,12 @@ export default function Live() {
   const showSharedMeds = grants.some(
     (g) => g.id === selected && g.categories.includes("Medication"),
   );
+  const showSharedAllergies = grants.some(
+    (g) => g.id === selected && g.categories.includes("Allergy"),
+  );
+  const showSharedConditions = grants.some(
+    (g) => g.id === selected && g.categories.includes("Condition"),
+  );
   useEffect(() => {
     if (!selected) return;
     let active = true;
@@ -153,27 +182,44 @@ export default function Live() {
       Promise.all([
         api("consents/" + selected + "/records"),
         showSharedMeds ? api("consents/" + selected + "/medications") : [],
+        showSharedAllergies ? api("consents/" + selected + "/allergies") : [],
+        showSharedConditions ? api("consents/" + selected + "/conditions") : [],
       ])
         .then((r) => {
           if (active) {
             view(r[0]);
             setSharedMeds(r[1]);
+            setSharedAllergies(r[2]);
+            setSharedConditions(r[3]);
           }
         })
         .catch(() => {
           if (active) {
             view([]);
+            setSharedAllergies([]);
+            setSharedConditions([]);
             select("");
             msg("Access is no longer available.");
           }
         });
     verify();
-    const t = setInterval(verify, 5000);
+    const t = setInterval(() => {
+      api("consents/" + selected + "/access-status").catch(() => {
+        if (active) {
+          view([]);
+          setSharedMeds([]);
+          setSharedAllergies([]);
+          setSharedConditions([]);
+          select("");
+          msg("Access is no longer available.");
+        }
+      });
+    }, 5000);
     return () => {
       active = false;
       clearInterval(t);
     };
-  }, [selected, showSharedMeds]);
+  }, [selected, showSharedMeds, showSharedAllergies, showSharedConditions]);
   async function run(fn: () => Promise<void>) {
     wait(true);
     msg("");
@@ -491,6 +537,11 @@ export default function Live() {
                 <Link className="textbtn" href="/apply">
                   Apply as a doctor
                 </Link>
+                {!register && (
+                  <Link className="textbtn" href="/reset-password">
+                    Forgot password?
+                  </Link>
+                )}
               </form>
             </section>
             <section className="welcome">
@@ -512,6 +563,7 @@ export default function Live() {
             <ClinicManagement />
             <SubscriptionManagement />
             <ReviewQueue />
+            <AuditSummary />
           </>
         ) : me.role === "doctor" && !me.verified ? (
           <ApplicationStatus refresh={refresh} />
@@ -564,16 +616,34 @@ export default function Live() {
               </>
             )}
             {me.role === "patient" && section === "Profile" && profile && (
-              <PatientProfileForm
-                profile={profile}
-                save={async (changes) => {
-                  const updated = await api("patients/me/profile", changes);
-                  setProfile(updated);
-                  user((current) =>
-                    current ? { ...current, name: updated.name } : current,
-                  );
-                }}
-              />
+              <>
+                <PatientProfileForm
+                  profile={profile}
+                  save={async (changes) => {
+                    const updated = await api("patients/me/profile", changes);
+                    setProfile(updated);
+                    user((current) =>
+                      current ? { ...current, name: updated.name } : current,
+                    );
+                  }}
+                />
+                <ConditionManager
+                  rows={conditions}
+                  add={async (body) => {
+                    await api("conditions", body);
+                    await refresh();
+                  }}
+                  changeStatus={async (row) => {
+                    await api("conditions/" + row.id + "/status", {
+                      status: row.status === "Active" ? "Resolved" : "Active",
+                      ...(row.status === "Active"
+                        ? { resolved_date: new Date().toISOString().slice(0, 10) }
+                        : {}),
+                    });
+                    await refresh();
+                  }}
+                />
+              </>
             )}
             {(me.role === "doctor" ||
               ["Records", "Medications"].includes(section)) && (
@@ -709,7 +779,7 @@ export default function Live() {
                       </label>
                       <fieldset>
                         <legend>Record categories</legend>
-                        {[...categories, "Medication"].map((c) => (
+                        {[...categories, "Medication", "Allergy", "Condition"].map((c) => (
                           <label className="check" key={c}>
                             <input
                               type="checkbox"
@@ -720,6 +790,12 @@ export default function Live() {
                           </label>
                         ))}
                       </fieldset>
+                      <p className="hint">
+                        Patient-reported allergies are shared only if Allergy is selected.
+                        They are not limited by the record date range.
+                        Patient-reported conditions are shared only if Condition is
+                        selected and their onset falls within the requested dates.
+                      </p>
                       <label className="check">
                         <input type="checkbox" name="allow_treatment" />
                         Request permission to record consultations and issue
@@ -847,6 +923,8 @@ export default function Live() {
                                 onClick={() => {
                                   view([]);
                                   setSharedMeds([]);
+                                  setSharedAllergies([]);
+                                  setSharedConditions([]);
                                   select(selected === g.id ? "" : g.id);
                                 }}
                               >
@@ -876,12 +954,75 @@ export default function Live() {
                         <>
                           {listing(shared)}
                           {showSharedMeds && medicationList(sharedMeds, false)}
+                          {showSharedAllergies && (
+                            <div className="detail">
+                              <h3>Patient-reported allergies</h3>
+                              {sharedAllergies.length ? (
+                                sharedAllergies.map((allergy, index) => (
+                                  <p key={index}>
+                                    <strong>{allergy.name}</strong> · {allergy.severity}
+                                    {allergy.reaction ? " · " + allergy.reaction : ""}
+                                  </p>
+                                ))
+                              ) : (
+                                <p>No allergies recorded.</p>
+                              )}
+                            </div>
+                          )}
+                          {showSharedConditions && (
+                            <div className="detail">
+                              <h3>Patient-reported conditions</h3>
+                              <ConditionList rows={sharedConditions} />
+                            </div>
+                          )}
                         </>
                       )}
                     </article>
                   ))
                 ) : (
                   <p className="inside">No access requests yet.</p>
+                )}
+                {me.role === "patient" && section === "Sharing" && (
+                  <div className="access-history">
+                    <div className="panelhead">
+                      <h2>Data access history</h2>
+                    </div>
+                    {accessEvents.length ? (
+                      <>
+                        {accessEvents.map((entry) => (
+                          <article className="grant" key={entry.id}>
+                            <strong>
+                              {entry.actor_role === "patient" ? "You" : entry.actor}
+                              {" · "}{entry.event}
+                            </strong>
+                            <p>
+                              {entry.clinic ? entry.clinic + " · " : ""}
+                              {entry.purpose} · {entry.categories.join(", ")}
+                            </p>
+                            <small>{new Date(entry.at).toLocaleString("en-IN")}</small>
+                          </article>
+                        ))}
+                        {accessCursor && (
+                          <button
+                            className="secondary"
+                            onClick={() =>
+                              run(async () => {
+                                const page = await api(
+                                  "patients/me/access-history?before=" + accessCursor,
+                                );
+                                setAccessEvents((current) => [...current, ...page.events]);
+                                setAccessCursor(page.next_cursor);
+                              })
+                            }
+                          >
+                            Load earlier activity
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      <p className="inside">No data access recorded yet.</p>
+                    )}
+                  </div>
                 )}
               </section>
             )}

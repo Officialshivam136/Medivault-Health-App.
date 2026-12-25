@@ -8,6 +8,7 @@ ALTER TABLE email_verifications ADD COLUMN IF NOT EXISTS sent_at timestamptz NOT
 CREATE TABLE IF NOT EXISTS records(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), patient uuid NOT NULL REFERENCES accounts, title text NOT NULL, category text NOT NULL, provider text NOT NULL, date date NOT NULL, note text NOT NULL DEFAULT '', source text NOT NULL DEFAULT 'Patient-reported');
 CREATE TABLE IF NOT EXISTS grants(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),patient uuid NOT NULL REFERENCES accounts,doctor uuid NOT NULL REFERENCES accounts,purpose text NOT NULL,categories text[] NOT NULL,start_date date NOT NULL,end_date date NOT NULL,expiry date NOT NULL,status text NOT NULL DEFAULT 'Pending');
 CREATE TABLE IF NOT EXISTS audit(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, actor uuid NOT NULL REFERENCES accounts,grant_id uuid REFERENCES grants,event text NOT NULL,at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS audit_grant_id_desc ON audit(grant_id,id DESC);
 CREATE INDEX IF NOT EXISTS records_patient_date ON records(patient,date);
 CREATE INDEX IF NOT EXISTS grants_patient ON grants(patient);
 CREATE INDEX IF NOT EXISTS grants_doctor ON grants(doctor);
@@ -139,3 +140,15 @@ CREATE TABLE IF NOT EXISTS patient_profiles (
  allergies jsonb NOT NULL DEFAULT '[]'::jsonb CHECK(jsonb_typeof(allergies)='array'),
  updated_at timestamptz NOT NULL DEFAULT now()
 );
+CREATE TABLE IF NOT EXISTS conditions (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ patient uuid NOT NULL REFERENCES accounts(id),
+ name text NOT NULL,
+ status text NOT NULL CHECK(status IN ('Active','Resolved')),
+ onset_date date NOT NULL,
+ resolved_date date,
+ note text NOT NULL DEFAULT '',
+ created_at timestamptz NOT NULL DEFAULT now(),
+ CHECK((status='Active' AND resolved_date IS NULL) OR (status='Resolved' AND resolved_date IS NOT NULL AND resolved_date>=onset_date))
+);
+CREATE INDEX IF NOT EXISTS conditions_patient_onset ON conditions(patient,onset_date DESC);

@@ -6,6 +6,9 @@
     "typecheck": "tsc --noEmit",
     "preflight": "tsx preflight.ts",
     "test:config": "node --import tsx --test production-config.test.ts",
+    "documents": "tsx manage-documents.ts",
+    "test:documents": "node --import tsx --test documents.test.ts s3-store.test.ts",
+    "test:recovery": "node --import tsx --test recovery.test.ts",
     "provision-doctor": "tsx provision-doctor.ts",
     "set-registration": "tsx set-registration.ts",
     "provision-admin": "tsx provision-admin.ts",
@@ -16,6 +19,7 @@
   "license": "ISC",
   "description": "",
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1197.0",
     "@nestjs/common": "^12.7.3",
     "@nestjs/core": "^12.7.3",
     "@nestjs/platform-express": "^12.7.3",

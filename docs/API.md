@@ -37,7 +37,7 @@ Initial PostgreSQL DDL is in backend/schema.sql. The development launch applies 
 
 ## Attachments and medication statements
 
-POST /records accepts an optional attachment object with filename and base64 (standard base64 without a data URL prefix). It accepts one PDF, JPEG or PNG of up to 2 MiB per record. The API parses the file, determines its media type and inserts the bytes and record together. The record list returns filename and mime, omitting file bytes. Older entries have null attachment metadata.
+POST /records accepts an optional attachment object with filename and base64 (standard base64 without a data URL prefix). It accepts one PDF, JPEG or PNG of up to 2 MiB per record. The API scans files when configured, parses their media type and encrypts the bytes before writing them to private storage. The record list returns filename and mime. Object keys, hashes and storage locations stay on the server.
 
 GET /records/{recordId}/document returns the owning patient's file as a binary download. For a clinician, use GET /consents/{grantId}/records/{recordId}/document. Every clinician download checks the grant owner, current status, expiry, category, patient and record date and writes an audit event. A closed or expired grant returns 403. An unavailable document inside an approved grant returns 404.
 
@@ -51,7 +51,7 @@ The clinician web app checks GET /consents/{grantId}/access-status while a recor
 
 Conditions use a separate Condition category. The patient can add a condition and mark it Resolved or Active; these entries retain patient-reported provenance. Clinician reads select conditions by onset_date within the approved range, check the current grant, and write an audit event. A consultation diagnosis remains a clinician-authored record and is not automatically turned into a patient-reported condition.
 
-The local MVP stores original file bytes in PostgreSQL. Parser validation is implemented. Private object storage, malware scanning, and document versioning remain deployment milestones.
+New patient attachments and doctor evidence use private encrypted objects. The API can still read older PostgreSQL attachments. A detected threat returns 400. A configured scanner outage, unavailable object or failed integrity check returns 503. The [operator guide](OPERATIONS.md) covers migration and recovery.
 ## Complete a consultation
 
 A verified clinician requests access with POST /consents. Include allow_treatment: true and Consultation in categories. Include Prescription when requesting prescribing permission. The field defaults to false on existing and new requests. The patient reviews the permission, categories, purpose, record dates and expiry before approving.
@@ -80,7 +80,21 @@ POST /consents/{grantId}/consultations completes a consultation and optionally i
 
 Use a new client-generated UUID for each completed encounter. An identical retry under an active grant returns the original identifiers. Reusing the UUID with different contents returns 409. An empty items array completes a consultation alone. At most 30 prescription items are accepted. The server derives patient and clinician identifiers, organization and registration details. Missing clinician registration prevents prescription issuance. The response contains the consultation record id and nullable prescription_id.
 
-Both wallet entries, their relationship and the clinical audit event commit together. GET /records returns the patient's entries, including the clinical object for clinician-authored records. The prescription includes consultation_id, clinician and patient identity snapshots and structured items. Read-scoped clinicians see only the respective approved categories through the existing scoped records endpoint. Issuance does not add a patient-reported medication. Entries are append-only through the API. Electronic signing and an amendment workflow are pending.
+Both wallet entries, their relationship and the clinical audit event commit together. GET /records returns the patient's entries, including the clinical object for clinician-authored records. The prescription includes consultation_id, clinician and patient identity snapshots and structured items. Read-scoped clinicians see only the respective approved categories through the existing scoped records endpoint. Issuance does not add a patient-reported medication. Electronic signing remains pending.
+
+### Clinical corrections
+
+Records include `revision` beginning at 1. Clinician lists include `can_amend`. Fetch the latest record before editing. A correction changes only the selected record and preserves its original date, patient, clinician, clinic and encounter links.
+
+| Method and route | Access and result |
+| --- | --- |
+| GET /records/{recordId}/amendments | Owning patient. Returns all corrections, newest first. |
+| GET /consents/{grantId}/records/{recordId}/amendments | Clinician with active read access to that patient, category and date. Logs a history view. |
+| POST /consents/{grantId}/records/{recordId}/amendments | Verified original author with current treatment permission for this record. Returns the record ID and new revision. |
+
+Send `expected_revision`, `category` and a `reason` of 10–1,000 characters. For `Consultation`, include `complaint`, `diagnosis`, `notes` and `observations`. For `Prescription`, supply the complete replacement `items` array with 1–30 entries using the issuance format. The prescriber must still have a registration number. Correct the two records independently.
+
+The history includes `revision`, `clinician`, `amended_at`, `reason`, and the `previous` and `current` snapshots of title, note and clinical details. The record update, immutable history row and audit event commit together. Unchanged content returns 400. A stale revision returns 409. Refresh and review before resubmitting. Revocation blocks clinician reads and edits while the patient retains the history.
 
 ## Doctor applications and administrative review
 

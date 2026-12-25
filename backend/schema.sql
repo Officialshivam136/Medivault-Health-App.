@@ -18,6 +18,25 @@ CREATE INDEX IF NOT EXISTS medications_patient_date ON medications(patient,start
 ALTER TABLE grants ADD COLUMN IF NOT EXISTS allow_treatment boolean NOT NULL DEFAULT false;
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS registration_number text;
 ALTER TABLE records ADD COLUMN IF NOT EXISTS clinical jsonb;
+ALTER TABLE records ADD COLUMN IF NOT EXISTS revision integer NOT NULL DEFAULT 1;
+ALTER TABLE records ADD COLUMN IF NOT EXISTS document_ref jsonb;
+CREATE TABLE IF NOT EXISTS record_amendments (
+ id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ record_id uuid NOT NULL REFERENCES records(id),
+ revision integer NOT NULL CHECK(revision >= 2),
+ actor uuid NOT NULL REFERENCES accounts(id),
+ reason text NOT NULL,
+ previous jsonb NOT NULL,
+ current jsonb NOT NULL,
+ amended_at timestamptz NOT NULL DEFAULT now(),
+ UNIQUE(record_id,revision)
+);
+CREATE INDEX IF NOT EXISTS record_amendments_record ON record_amendments(record_id,revision DESC);
+CREATE OR REPLACE FUNCTION reject_record_amendment_change() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN RAISE EXCEPTION 'Clinical amendment history is append-only'; END $$;
+DROP TRIGGER IF EXISTS record_amendments_immutable ON record_amendments;
+CREATE TRIGGER record_amendments_immutable BEFORE UPDATE OR DELETE ON record_amendments
+FOR EACH ROW EXECUTE FUNCTION reject_record_amendment_change();
 CREATE TABLE IF NOT EXISTS consultations(
  id uuid PRIMARY KEY REFERENCES records(id), grant_id uuid NOT NULL REFERENCES grants(id),
  submission_id uuid NOT NULL, payload_hash text NOT NULL, prescription_id uuid REFERENCES records(id),
@@ -37,6 +56,12 @@ CREATE TABLE IF NOT EXISTS doctor_applications(
  status text NOT NULL DEFAULT 'Pending' CHECK(status IN ('Pending','Approved','Rejected')),
  submitted_at timestamptz NOT NULL DEFAULT now(),reviewer uuid REFERENCES accounts(id),reviewed_at timestamptz,review_note text);
 CREATE UNIQUE INDEX IF NOT EXISTS doctor_active_application ON doctor_applications(doctor) WHERE status IN ('Pending','Approved');
+ALTER TABLE doctor_applications ADD COLUMN IF NOT EXISTS document_ref jsonb, ALTER COLUMN content DROP NOT NULL;
+DO $$ BEGIN
+ IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='doctor_applications'::regclass AND conname='doctor_evidence_present') THEN
+ ALTER TABLE doctor_applications ADD CONSTRAINT doctor_evidence_present CHECK (num_nonnulls(document_ref,content)=1);
+ END IF;
+END $$;
 CREATE UNIQUE INDEX IF NOT EXISTS doctor_approved_license ON doctor_applications(lower(council),lower(registration_number)) WHERE status='Approved';
 CREATE TABLE IF NOT EXISTS organizations (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

@@ -4,13 +4,47 @@ Start with the [repository setup](../README.md#quick-start). Use synthetic accou
 
 ## Production release preflight
 
-Set `NODE_ENV=production`, `DATABASE_URL`, `GMAIL_SMTP_USER`, `GMAIL_SMTP_APP_PASSWORD`, and a persistent `ADMIN_MFA_KEY` with at least 32 characters. Configure all three Razorpay values together if billing is enabled. Configure `IRP_MODE`, `IRP_CLEARTAX_TOKEN`, and `IRP_SIGNING_PUBLIC_KEY` together for GST registration. Mock payment and IRP modes are rejected at production startup. Run `npm --prefix backend run preflight` in the deployment environment before starting the API. This checks required settings without printing their values; it does not contact providers.
+Set `NODE_ENV=production`, `DATABASE_URL`, `GMAIL_SMTP_USER`, `GMAIL_SMTP_APP_PASSWORD`, and a persistent `ADMIN_MFA_KEY` with at least 32 characters. Configure the [private document settings](#private-documents) below. Configure all three Razorpay values together if billing is enabled. Configure `IRP_MODE`, `IRP_CLEARTAX_TOKEN`, and `IRP_SIGNING_PUBLIC_KEY` together for GST registration. Mock payment and IRP modes are rejected at production startup. Run `npm --prefix backend run preflight` in the repository or `node dist/preflight.js` in the built container. This checks required settings without printing their values or contacting providers.
 
 Put the API behind HTTPS and restrict access to PostgreSQL. The API now sends no-store and defensive response headers; its HSTS header applies when `NODE_ENV=production` and assumes the public endpoint uses HTTPS. Test a database backup and restore, payment webhooks, email delivery, and IRP registration on staging before using real patient data. Review [MVP status](MVP_STATUS.md) for the remaining clinical and operational launch blockers.
+
+## Private documents
+
+New reports, uploaded prescriptions and doctor credentials are encrypted with AES-256-GCM and stored under random object IDs. PostgreSQL holds each reference, version where applicable, and the SHA-256 checksum. Downloads go through the authorized API. A configured scanner runs before parsing uploads and before returning downloaded bytes. Keep storage, backups and scanner traffic private.
+
+### Local development
+
+The default store is `backend/.local/documents`. The backend generates a separate binary key at `backend/.local/document-key` on first use. Preserve the key across restarts. Store a protected copy separately from backups. Changing the key makes existing files unreadable. Use `DOCUMENT_DIRECTORY` to choose a different private directory. Avoid public web folders.
+
+Set `CLAMD_HOST` and optionally `CLAMD_PORT` (default 3310) for [ClamAV INSTREAM](https://docs.clamav.net/manual/Usage/ClamdProtocol.html). Alternatively on an English Windows development machine, set `DEFENDER_CLI` to the absolute path of [Microsoft Defender MpCmdRun](https://learn.microsoft.com/en-us/defender-endpoint/command-line-arguments-microsoft-defender-antivirus). The Windows adapter checks for a clean scan result and unchanged bytes. A missing, failed or ambiguous result from a configured scanner blocks the operation. With neither setting, development skips scanning. Use synthetic files only.
+
+### Production
+
+In addition to the preflight settings above, provide a persistent random `DOCUMENT_KEY_HEX` (64 hex digits), `DOCUMENT_BUCKET`, `AWS_REGION` and `CLAMD_HOST`. Connect to ClamAV over a protected network and maintain its signature updates. Grant the API role access to read bucket versioning and public access block configuration, put objects and get object versions under `medivault/`. Use the AWS SDK credential chain. The API checks for [S3 versioning](https://docs.aws.amazon.com/AmazonS3/latest/userguide/Versioning.html) and all four bucket public access blocks on startup. Preserve pinned versions in lifecycle rules. Validate the bucket policy, IAM restrictions, scanner availability, and recovery with synthetic data before launch.
+
+### Migration and recovery
+
+Run commands from the repository root using the same database, key and storage settings as the API. In the compiled Docker image, use `node dist/manage-documents.js` with the same action and path. Mount private persistent storage for backup directories.
+
+```sh
+npm --prefix backend run documents -- migrate .local/first-migration
+npm --prefix backend run documents -- backup .local/snapshot-01
+npm --prefix backend run documents -- verify .local/snapshot-01
+npm --prefix backend run documents -- restore .local/snapshot-01
+```
+
+- Apply the schema by starting the updated API. Older inline attachments remain readable. Run `migrate` during a maintenance window to copy inline files to the configured store and verify a new encrypted archive before committing the change. It leaves existing external references in place.
+- For a matching recovery set, pause writes and pair the encrypted archive with a PostgreSQL backup and separately safeguarded key. Each backup or migration requires a fresh directory. Keep an off-machine copy. The archive contains encrypted objects indexed by table and row ID. The database retains the patient relationships and clinical history.
+- Restore PostgreSQL in an isolated environment, supply the original key, and run `verify` against the matching archive. This checks every referenced file against the database. `restore` verifies the entire archive first, skips healthy files, and writes fresh objects for unreadable files. It verifies replacements before switching references. Rerun `verify` and test authorized downloads. Confirm infrastructure availability before restoring, since access failures may appear as unreadable files.
+- Failed database writes can leave unreferenced encrypted objects. Reconcile them against retained database snapshots before any cleanup. A document restore covers uploaded files only. PostgreSQL recovery, independent key recovery and disaster response require separate exercises.
 
 ## Clinician consultations and prescriptions
 
 Include DOCTOR_REGISTRATION_NUMBER when provisioning a verified prescriber. For an existing verified clinician missing this field, set DOCTOR_PHONE and DOCTOR_REGISTRATION_NUMBER after verification, then run npm --prefix backend run set-registration. Open a clinician session, request Consultation and Prescription categories and select the treatment permission. After the patient approves, refresh the clinician workspace and choose Start consultation. Completing the form creates the dated patient wallet entries. The same completion endpoint supports native applications and duplicate-safe retries.
+
+### Correcting a clinical record
+
+The original verified clinician opens **View authorized records**, expands the entry, and chooses **Correct consultation** or **Correct prescription**. With an active treatment grant covering that record, the clinician can submit the updated details and a reason. The patient can open **Records → Version history** to review each change. Scoped clinicians can also view this history. Consent revocation ends their access.
 
 ## Doctor onboarding and admin review
 
@@ -18,7 +52,7 @@ Doctors can use **Apply as a doctor** on the sign-in screen. Submit registration
 
 Provision review administrators with npm --prefix backend run provision-admin. Supply ADMIN_NAME, ADMIN_PHONE, ADMIN_PASSWORD (12–128 characters) and ADMIN_TOTP_SECRET (32 uppercase base32 characters generated securely and enrolled in the administrator's authenticator). Supply a persistent high-entropy ADMIN_MFA_KEY in production and for external databases without a local development key. Provisioning and the API must use the same key. The local development database key supplies the fallback. Keep these credentials outside source control.
 
-Sign in at the root page with the administrator's mobile number, password and authenticator code. Review the credential against the issuing council, download the document, and record the finding and decision. Verification is a human review workflow. Automatic council/HPR verification and malware scanning remain pending.
+Sign in at the root page with the administrator's mobile number, password and authenticator code. Review the credential against the issuing council, download the document, and record the finding and decision. Verification is a human review workflow. Automatic council/HPR verification remains pending.
 
 ## Clinic management
 

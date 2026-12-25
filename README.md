@@ -13,7 +13,7 @@ A patient health wallet and clinician workspace with patient-controlled record s
 | Workspace | Features |
 | --- | --- |
 | **Patients** | Create a health wallet, recover access through verified email, upload and download medical records, track current and previous medications, record allergies and conditions, and approve, deny, or revoke clinician access. Review data access history and clinician-authored prescriptions. |
-| **Clinicians** | Apply for verification, request scoped access, and record consultations and prescriptions with explicit treatment permission. |
+| **Clinicians** | Apply for verification, request scoped access, and record or correct consultations and prescriptions with explicit treatment permission. Patients can review the full correction history. |
 | **Administrators** | Review clinician applications, manage clinics and memberships, and create, assign, renew, or cancel subscription plans. |
 | **Clinic billing** | Review invoices, delegate billing access, and exercise hosted payments, autopay, refunds, and GST document workflows in test mode. |
 
@@ -103,9 +103,13 @@ npm run lint
 npm run typecheck
 npm --prefix backend run typecheck
 npm --prefix backend run test:config
+npm --prefix backend run test:documents
+npm --prefix backend run test:recovery
 npm test
 npm run build
 ```
+
+The document recovery test uses temporary tables on embedded development PostgreSQL. See [document operations](docs/OPERATIONS.md#private-documents) for scanner setup, encryption keys, backup and recovery.
 
 Start the development API and web app before running the browser suite.
 

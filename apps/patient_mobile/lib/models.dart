@@ -78,12 +78,14 @@ class HealthRecord {
       note = json['note'] as String,
       source = json['source'] as String,
       filename = json['filename'] as String?,
+      revision = json['revision'] as int? ?? 1,
       mime = json['mime'] as String?,
       clinical = json['clinical'] as Json?;
 
   final String id, title, category, date, provider, note, source;
   final String? filename, mime;
   final Json? clinical;
+  final int revision;
 
   bool get isReport =>
       const ['Lab report', 'Imaging', 'Discharge summary'].contains(category);

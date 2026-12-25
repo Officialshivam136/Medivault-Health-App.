@@ -53,7 +53,9 @@ import {
   applicationCols,
 } from "./verification.js";
 import { encounter, recordEncounter } from "./encounters.js";
+import { amendment, amendRecord, amendmentHistory } from "./amendments.js";
 import { attachmentSchema, decodeAttachment } from "./documents.js";
+import { initializeStore, readDocument, storeDocument } from "./document-store.js";
 import type { PoolClient } from "pg";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import "reflect-metadata";
@@ -84,6 +86,7 @@ import { emailVerificationEnabled, sendEmailCode } from "./email-verification.js
 import { connect } from "./db.js";
 import { validateProductionConfig } from "./production-config.js";
 validateProductionConfig();
+await initializeStore();
 const db = await connect();
 if (process.env.NODE_ENV === "production" && !emailVerificationEnabled())
   throw Error("Gmail verification credentials required in production.");
@@ -160,7 +163,7 @@ async function session(id: string, r: Request, res: Response) {
 const grantsSql =
   "select g.id,g.allow_treatment,g.purpose,g.categories,g.start_date::text as from_date,g.end_date::text as until,g.expiry::text,case when m.removed_at is not null and status in ('Approved','Pending') then 'Membership ended' when g.expiry<current_date and status in ('Approved','Pending') then 'Expired' else status end as status,a.name as doctor,case when g.membership_id is null then a.clinic else o.name end as clinic,o.id as organization_id,o.city as organization_city,p.name as patient from grants g join accounts a on a.id=g.doctor join accounts p on p.id=g.patient left join organization_memberships m on m.id=g.membership_id left join organizations o on o.id=m.organization ";
 const recordCols =
-  "id,title,category,provider,date::text,note,source,filename,mime,clinical";
+  "id,title,category,provider,date::text,note,source,filename,mime,clinical,revision";
 @Controller()
 class Api {
   @Get("health") async health() {
@@ -336,15 +339,11 @@ class Api {
     @Res() res: Response,
   ) {
     await actor(r, "admin");
-    sendFile(
-      res,
-      (
-        await db.query(
-          "select filename,mime,content from doctor_applications where id=$1",
-          [z.uuid().parse(id)],
-        )
-      ).rows[0],
+    const result = await db.query(
+      "select filename,mime,content,document_ref from doctor_applications where id=$1",
+      [z.uuid().parse(id)],
     );
+    sendFile(res, await readDocument(result.rows[0]));
   }
   @Post("admin/doctor-applications/:id/decision") async decideDoctor(
     @Req() r: Request,
@@ -492,7 +491,7 @@ class Api {
       : undefined;
     return (
       await db.query(
-        "insert into records(patient,title,category,provider,date,note,filename,mime,content) values($1,$2,$3,$4,$5,$6,$7,$8,$9) returning " +
+        "insert into records(patient,title,category,provider,date,note,filename,mime,document_ref) values($1,$2,$3,$4,$5,$6,$7,$8,$9) returning " +
           recordCols,
         [
           a.id,
@@ -503,7 +502,7 @@ class Api {
           b.note,
           b.attachment?.filename,
           file?.mime,
-          file?.bytes,
+          file ? await storeDocument(file.bytes) : null,
         ],
       )
     ).rows[0];
@@ -931,6 +930,31 @@ class Api {
       true,
     );
   }
+  @Post("consents/:id/records/:record/amendments") async amendClinicalRecord(
+    @Req() r: Request,
+    @Param("id") id: string,
+    @Param("record") record: string,
+    @Body() body: unknown,
+  ) {
+    const input = amendment.parse(body);
+    return withGrant(r, id, "Amended clinical record", (c, g) =>
+      amendRecord(c, z.uuid().parse(record), g, input), true);
+  }
+  @Get("consents/:id/records/:record/amendments") async sharedAmendments(
+    @Req() r: Request,
+    @Param("id") id: string,
+    @Param("record") record: string,
+  ) {
+    return withGrant(r, id, "Viewed amendment history", async (c, g) => {
+      const rid = z.uuid().parse(record);
+      const row = await c.query(
+        "select 1 from records where id=$1 and patient=$2 and source='Clinician-authored' and category=any($3) and date between $4 and $5",
+        [rid, g.patient, g.categories, g.start_date, g.end_date],
+      );
+      if (!row.rowCount) throw new NotFoundException();
+      return amendmentHistory(c, rid);
+    });
+  }
   @Get("consents/:id/access-status") async accessStatus(
     @Req() r: Request,
     @Param("id") id: string,
@@ -945,13 +969,26 @@ class Api {
       const result = await c.query(
         "select " +
           recordCols +
-          " from records where patient=$1 and category=any($2) and date between $3 and $4 order by date desc",
-        [v.patient, v.categories, v.start_date, v.end_date],
+          ", coalesce($5::boolean and clinical->>'doctor_id'=$6, false) as can_amend from records where patient=$1 and category=any($2) and date between $3 and $4 order by date desc",
+        [v.patient, v.categories, v.start_date, v.end_date, v.allow_treatment, v.doctor],
       );
       return result.rows;
     });
   }
 
+  @Get("records/:record/amendments") async ownAmendments(
+    @Req() r: Request,
+    @Param("record") record: string,
+  ) {
+    const a = await actor(r, "patient");
+    const rid = z.uuid().parse(record);
+    const row = await db.query(
+      "select 1 from records where id=$1 and patient=$2 and source='Clinician-authored'",
+      [rid, a.id],
+    );
+    if (!row.rowCount) throw new NotFoundException();
+    return amendmentHistory(db, rid);
+  }
   @Get("records/:record/document") async ownDocument(
     @Req() r: Request,
     @Param("record") record: string,
@@ -959,10 +996,10 @@ class Api {
   ) {
     const a = await actor(r, "patient");
     const result = await db.query(
-      "select filename,mime,content from records where patient=$1 and id=$2 and content is not null",
+      "select filename,mime,content,document_ref from records where patient=$1 and id=$2",
       [a.id, z.uuid().parse(record)],
     );
-    sendFile(res, result.rows[0]);
+    sendFile(res, await readDocument(result.rows[0]));
   }
   @Get("consents/:id/records/:record/document") async sharedDocument(
     @Req() r: Request,
@@ -972,7 +1009,7 @@ class Api {
   ) {
     const file = await withGrant(r, id, "Downloaded document", async (c, v) => {
       const q = await c.query(
-        "select filename,mime,content from records where patient=$1 and category=any($2) and date between $3 and $4 and id=$5 and content is not null",
+        "select filename,mime,content,document_ref from records where patient=$1 and category=any($2) and date between $3 and $4 and id=$5",
         [
           v.patient,
           v.categories,
@@ -981,8 +1018,7 @@ class Api {
           z.uuid().parse(record),
         ],
       );
-      if (!q.rowCount) throw new NotFoundException();
-      return q.rows[0];
+      return readDocument(q.rows[0]);
     });
     sendFile(res, file);
   }

@@ -8,6 +8,10 @@ const valid = {
   GMAIL_SMTP_USER: "sender@example.invalid",
   GMAIL_SMTP_APP_PASSWORD: "app-password-for-test-only",
   ADMIN_MFA_KEY: "a".repeat(32),
+  DOCUMENT_KEY_HEX: "b".repeat(64),
+  DOCUMENT_BUCKET: "synthetic-documents",
+  AWS_REGION: "ap-south-1",
+  CLAMD_HOST: "scanner.invalid",
 };
 
 test("local development does not require production secrets", () => {
@@ -28,4 +32,11 @@ test("production rejects mock providers and partial credentials", () => {
 
 test("complete production configuration passes", () => {
   assert.doesNotThrow(() => validateProductionConfig(valid));
+});
+
+test("production requires a private store, encryption key and scanner", () => {
+  for (const name of ["DOCUMENT_KEY_HEX", "DOCUMENT_BUCKET", "AWS_REGION", "CLAMD_HOST"])
+    assert.throws(() => validateProductionConfig({ ...valid, [name]: "" }), new RegExp(name));
+  assert.throws(() => validateProductionConfig({ ...valid, DOCUMENT_KEY_HEX: "bad" }), /DOCUMENT_KEY_HEX/);
+  assert.throws(() => validateProductionConfig({ ...valid, CLAMD_PORT: "65536" }), /CLAMD_PORT/);
 });

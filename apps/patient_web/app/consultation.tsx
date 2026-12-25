@@ -2,7 +2,7 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 
-const fields = [
+export const fields = [
   "medicine",
   "strength",
   "dose",
@@ -11,7 +11,7 @@ const fields = [
   "duration",
   "instructions",
 ] as const;
-type Item = Record<(typeof fields)[number], string>;
+export type Item = Record<(typeof fields)[number], string>;
 export interface ClinicalDetails {
   doctor: string;
   clinic: string;
@@ -57,6 +57,47 @@ export function ClinicalSummary({ value: v }: { value: ClinicalDetails }) {
     </div>
   );
 }
+export function PrescriptionFields({ lines, setLines, initial, minimum = 0 }: {
+  lines: string[];
+  setLines: (lines: string[]) => void;
+  initial?: Item[];
+  minimum?: number;
+}) {
+  return (
+    <>
+      {lines.map((id, i) => (
+        <fieldset key={id}>
+          <legend>Prescription item {i + 1}</legend>
+          {fields.map((k) => (
+            <label key={k}>
+              {k[0].toUpperCase() + k.slice(1)}
+              <input
+                name={id + k}
+                defaultValue={initial?.[Number(id)]?.[k]}
+                required={k !== "instructions"}
+                maxLength={k === "instructions" ? 1000 : 200}
+              />
+            </label>
+          ))}
+          <button
+            type="button"
+            className="secondary"
+            disabled={lines.length <= minimum}
+            onClick={() => setLines(lines.filter((x) => x !== id))}
+          >
+            Remove item
+          </button>
+        </fieldset>
+      ))}
+      {lines.length < 30 && (
+        <button type="button" className="secondary" onClick={() => setLines([...lines, crypto.randomUUID()])}>
+          Add prescription item
+        </button>
+      )}
+    </>
+  );
+}
+
 export function ConsultationForm({
   canPrescribe,
   from,
@@ -137,37 +178,7 @@ export function ConsultationForm({
             Observations
             <textarea name="observations" maxLength={2000} />
           </label>
-          {lines.map((id, i) => (
-            <fieldset key={id}>
-              <legend>Prescription item {i + 1}</legend>
-              {fields.map((k) => (
-                <label key={k}>
-                  {k[0].toUpperCase() + k.slice(1)}
-                  <input
-                    name={id + k}
-                    required={k !== "instructions"}
-                    maxLength={k === "instructions" ? 1000 : 200}
-                  />
-                </label>
-              ))}
-              <button
-                type="button"
-                className="secondary"
-                onClick={() => setLines(lines.filter((x) => x !== id))}
-              >
-                Remove item
-              </button>
-            </fieldset>
-          ))}
-          {canPrescribe && lines.length < 30 && (
-            <button
-              type="button"
-              className="secondary"
-              onClick={() => setLines([...lines, crypto.randomUUID()])}
-            >
-              Add prescription item
-            </button>
-          )}
+          {canPrescribe && <PrescriptionFields lines={lines} setLines={setLines} />}
           <div className="btnrow">
             <button disabled={busy} className="primary">
               {lines.length

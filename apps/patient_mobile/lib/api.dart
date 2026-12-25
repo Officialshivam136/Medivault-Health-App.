@@ -177,6 +177,14 @@ class PatientApi {
         .toList();
   }
 
+  Future<List<Json>> amendments(String id) async {
+    final response = await _dio.get<List<dynamic>>(
+      '/records/${Uri.encodeComponent(id)}/amendments',
+      options: _auth,
+    );
+    return response.data!.cast<Json>();
+  }
+
   Future<List<PatientCondition>> conditions() async {
     final rows = (await _dio.get<List<dynamic>>('/conditions', options: _auth)).data!;
     return rows.map((item) => PatientCondition.fromJson(item as Json)).toList();

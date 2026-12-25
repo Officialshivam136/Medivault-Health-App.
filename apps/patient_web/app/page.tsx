@@ -28,7 +28,8 @@ import {
   ConsultationForm,
   type ClinicalDetails,
 } from "./consultation";
-type LiveRecord = HealthRecord & { clinical?: ClinicalDetails };
+import { RecordVersions } from "./record-versions";
+type LiveRecord = HealthRecord & { clinical?: ClinicalDetails; revision: number; can_amend?: boolean };
 type Account = {
   name: string;
   health_id: string;
@@ -113,6 +114,7 @@ export default function Live() {
     [selected, select] = useState(""),
     [shared, view] = useState<LiveRecord[]>([]);
   const [sharedAllergies, setSharedAllergies] = useState<Allergy[]>([]);
+  const [sharedVersion, reloadShared] = useState(0);
   async function refresh() {
     const a = await api("me");
     if (a.role === "admin" || (a.role === "doctor" && !a.verified)) {
@@ -219,7 +221,7 @@ export default function Live() {
       active = false;
       clearInterval(t);
     };
-  }, [selected, showSharedMeds, showSharedAllergies, showSharedConditions]);
+  }, [selected, sharedVersion, showSharedMeds, showSharedAllergies, showSharedConditions]);
   async function run(fn: () => Promise<void>) {
     wait(true);
     msg("");
@@ -320,12 +322,21 @@ export default function Live() {
         <details className="grant" key={r.id}>
           <summary>
             <strong>{r.title}</strong> · {r.date}
+            {r.revision > 1 && <span className="revision-badge">Corrected · v{r.revision}</span>}
           </summary>
           <p>
             {r.category} · {r.provider} · {r.source}
           </p>
           <p>{r.note}</p>
           {r.clinical && <ClinicalSummary value={r.clinical} />}
+          {r.clinical && (
+            <RecordVersions
+              key={r.id + ":" + r.revision}
+              record={{ ...r, clinical: r.clinical }}
+              grant={selected}
+              refresh={() => reloadShared((version) => version + 1)}
+            />
+          )}
           {r.filename && (
             <a
               className="textbtn"
@@ -946,6 +957,7 @@ export default function Live() {
                                 "consents/" + g.id + "/consultations",
                                 body,
                               );
+                              if (selected === g.id) reloadShared((version) => version + 1);
                               await refresh();
                             }}
                           />

@@ -2,6 +2,7 @@ import { ConflictException } from "@nestjs/common";
 import type { Pool } from "pg";
 import { z } from "zod";
 import { attachmentSchema, decodeAttachment } from "./documents.js";
+import { storeDocument } from "./document-store.js";
 const field = z.string().trim().min(1).max(200);
 export const profile = z
   .object({
@@ -39,7 +40,7 @@ export async function submitApplication(
       doctor = q.rows[0].id;
     }
     const q = await c.query(
-      "insert into doctor_applications(doctor,specialization,council,registration_number,clinic,filename,mime,content) values($1,$2,$3,$4,$5,$6,$7,$8) returning id,status",
+      "insert into doctor_applications(doctor,specialization,council,registration_number,clinic,filename,mime,document_ref) values($1,$2,$3,$4,$5,$6,$7,$8) returning id,status",
       [
         doctor,
         b.specialization,
@@ -48,7 +49,7 @@ export async function submitApplication(
         b.clinic,
         b.document.filename,
         file.mime,
-        file.bytes,
+        await storeDocument(file.bytes),
       ],
     );
     await c.query("commit");

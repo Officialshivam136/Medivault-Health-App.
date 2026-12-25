@@ -2,6 +2,7 @@ import { BadRequestException } from "@nestjs/common";
 import { z } from "zod";
 import sharp from "sharp";
 import { PDFDocument } from "pdf-lib";
+import { scanDocument } from "./scanner.js";
 
 export const attachmentSchema = z
   .object({
@@ -20,6 +21,7 @@ export async function decodeAttachment(
   const bytes = Buffer.from(input.base64, "base64");
   if (!bytes.length || bytes.length > 2097152)
     throw new BadRequestException("Choose a document up to 2 MiB.");
+  await scanDocument(bytes);
   try {
     if (bytes.subarray(0, 5).toString() === "%PDF-") {
       const pdf = await PDFDocument.load(bytes, { throwOnInvalidObject: true });

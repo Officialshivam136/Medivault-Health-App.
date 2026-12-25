@@ -7,7 +7,7 @@ import type { PoolClient } from "pg";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 const short = z.string().trim().min(1).max(200);
-const item = z
+export const prescriptionItem = z
   .object({
     medicine: short,
     strength: short,
@@ -26,7 +26,7 @@ export const encounter = z
     diagnosis: short,
     notes: z.string().trim().max(10000),
     observations: z.string().trim().max(2000),
-    items: z.array(item).max(30).default([]),
+    items: z.array(prescriptionItem).max(30).default([]),
   })
   .strict();
 export async function recordEncounter(

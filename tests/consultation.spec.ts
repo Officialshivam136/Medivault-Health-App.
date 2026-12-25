@@ -31,7 +31,7 @@ test("patient authorizes treatment, doctor completes consultation and issues pre
   const clinician = await browser.newPage();
   await clinician.goto("/");
   await clinician.getByLabel("Mobile number").fill(doctor);
-  await clinician.getByLabel("Password").fill(password);
+  await clinician.getByLabel("Password", { exact: true }).fill(password);
   await clinician.getByRole("button", { name: "Sign in", exact: true }).click();
   await clinician
     .getByRole("button", { name: "Request access", exact: true })
@@ -113,8 +113,41 @@ test("patient authorizes treatment, doctor completes consultation and issues pre
       })
     ).status(),
   ).toBe(409);
+  await clinician.getByRole("button", { name: "View authorized records" }).click();
+  const visit = clinician.locator("details.grant").filter({ hasText: "Sample note" });
+  await visit.locator("summary").click();
+  await visit.getByRole("button", { name: "Correct consultation" }).click();
+  await visit.getByLabel("Clinical notes").fill("Corrected synthetic note");
+  await visit.getByLabel("Reason for correction").fill("Clarified original observation");
+  await visit.getByRole("button", { name: "Save correction" }).click();
+  await expect(clinician.getByText("Corrected synthetic note", { exact: true })).toBeVisible();
+  const rx = clinician.locator("details.grant").filter({ hasText: "Synthetic medicine" });
+  await rx.locator("summary").click();
+  await rx.getByRole("button", { name: "Correct prescription" }).click();
+  await rx.getByLabel("Instructions", { exact: true }).fill("Corrected instructions");
+  await rx.getByLabel("Reason for correction").fill("Clarified the original instructions");
+  await rx.getByRole("button", { name: "Save correction" }).click();
+  await expect(rx.getByText("Corrected instructions", { exact: true })).toBeVisible();
+  const issued = await (await page.request.get("/api/v1/records")).json();
+  const prescription = issued.find((row: { category: string }) => row.category === "Prescription");
+  const history = "/api/v1/consents/" + grant.id + "/records/" + prescription.id + "/amendments";
+  const data = {
+    reason: "Another synthetic correction", expected_revision: 1,
+    category: "Prescription", items: payload.items,
+  };
+  expect((await request.post(history, { headers, data })).status()).toBe(409);
+  expect((await request.post(history, { headers, data: {
+    ...data, expected_revision: 2, items: prescription.clinical.items,
+  } })).status()).toBe(400);
+  expect((await page.request.post(history, { data })).status()).toBe(403);
+  const changes = await (await request.get(history, { headers })).json();
+  expect(changes).toHaveLength(1);
+  expect(changes[0].previous.clinical.items).toEqual(payload.items);
+  expect(changes[0].current.clinical.items[0].instructions).toBe("Corrected instructions");
   await page.getByRole("button", { name: "Revoke", exact: true }).click();
   await expect(page.getByText("Revoked", { exact: true })).toBeVisible();
+  expect((await request.post(history, { headers, data })).status()).toBe(403);
+  expect((await request.get(history, { headers })).status()).toBe(403);
   expect(
     (await request.post(endpoint, { headers, data: draft })).status(),
   ).toBe(403);
@@ -126,10 +159,14 @@ test("patient authorizes treatment, doctor completes consultation and issues pre
     page.getByText("Synthetic medicine", { exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByText("Sample instructions", { exact: true }),
+    page.getByText("Corrected instructions", { exact: true }),
   ).toBeVisible();
+  await page.getByRole("button", { name: "Version history" }).click();
+  await expect(page.getByText("Clarified the original instructions")).toBeVisible();
+  await page.getByText("Before · Prescription", { exact: false }).click();
+  await expect(page.getByText("Sample instructions", { exact: true })).toBeVisible();
   await page.getByText("Synthetic consultation", { exact: true }).click();
-  await expect(page.getByText("Sample note", { exact: true })).toBeVisible();
+  await expect(page.getByText("Corrected synthetic note", { exact: true })).toBeVisible();
   const records = await (await page.request.get("/api/v1/records")).json();
   expect(records).toHaveLength(2);
   expect(

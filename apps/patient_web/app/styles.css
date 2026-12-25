@@ -905,6 +905,31 @@ legend {
 .grant + .grant {
   border-top: 1px solid var(--line);
 }
+.revision-badge {
+  margin-left: 10px;
+  padding: 4px 9px;
+  border-radius: 18px;
+  background: #e4f5ec;
+  font-size: 12px;
+  font-weight: 650;
+  color: #205c43;
+  display: inline-block;
+}
+.record-versions { margin-top: 18px; overflow-wrap: anywhere; }
+.record-versions .btnrow { flex-wrap: wrap; }
+.record-versions form { max-width: 640px; margin-top: 12px; }
+.record-versions form > p { margin: 0; }
+.record-versions fieldset { min-width: 0; display: grid; gap: 12px; }
+.version-entry {
+  margin-top: 16px;
+  padding: 14px 16px;
+  border-left: 3px solid var(--green);
+  background: #f5f9f7;
+  border-radius: 0 12px 12px 0;
+}
+.version-entry time { display: block; margin-top: 5px; color: var(--muted); font-size: 13px; }
+.version-entry details { padding: 10px 0; border-top: 1px solid var(--line); }
+.version-entry summary { cursor: pointer; font-weight: 600; }
 .access-history {
   border-top: 1px solid var(--line);
   margin-top: 20px;

@@ -4,6 +4,8 @@ The native Flutter client uses the existing NestJS /api/v1 endpoints and Postgre
 
 ## Run locally
 
+For a corrected consultation or prescription, open the record and choose **Version history**. Expand a version to see the clinician, time, reason and both versions of the entry.
+
 Start the backend from the repository root with npm run api. From apps/patient_mobile run:
 
     flutter pub get

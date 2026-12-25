@@ -1,13 +1,16 @@
 import { defineConfig } from "@playwright/test";
+const baseURL = process.env.MV_TEST_PORT
+  ? "http://127.0.0.1:" + Number(process.env.MV_TEST_PORT)
+  : "http://localhost:3000";
 export default defineConfig({
   testDir: "./tests",
   use: {
-    baseURL: "http://localhost:3000",
+    baseURL,
     channel: process.env.PLAYWRIGHT_CHANNEL || "chromium",
   },
-  webServer: {
+  webServer: process.env.MV_TEST_PORT ? undefined : {
     command: "npm run dev",
-    url: "http://localhost:3000",
+    url: baseURL,
     reuseExistingServer: true,
   },
 });

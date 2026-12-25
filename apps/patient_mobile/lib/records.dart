@@ -240,6 +240,7 @@ class RecordPage extends ConsumerStatefulWidget {
 class _RecordPageState extends ConsumerState<RecordPage> {
   bool busy = false;
   Uint8List? preview;
+  Future<List<Json>>? history;
 
   Future<void> retrieve({required bool save}) async {
     final record = widget.record;
@@ -290,6 +291,7 @@ class _RecordPageState extends ConsumerState<RecordPage> {
                 const SizedBox(height: 8),
                 Text('${r.date} · ${r.provider}'),
                 Text(r.source),
+                if (r.revision > 1) Text('Corrected · Version ${r.revision}'),
                 if (r.note.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 16),
@@ -342,6 +344,55 @@ class _RecordPageState extends ConsumerState<RecordPage> {
                       ),
                     ),
                 ],
+                if (r.revision > 1) ...[
+                  OutlinedButton(
+                    onPressed: () => setState(() {
+                      history = history == null
+                          ? ref.read(apiProvider).amendments(r.id)
+                          : null;
+                    }),
+                    child: Text(
+                      history == null ? 'Version history' : 'Hide history',
+                    ),
+                  ),
+                  if (history != null)
+                    FutureBuilder<List<Json>>(
+                      future: history,
+                      builder: (context, snapshot) {
+                        if (snapshot.hasError) {
+                          return Text(friendlyError(snapshot.error!));
+                        }
+                        if (!snapshot.hasData) {
+                          return const LinearProgressIndicator();
+                        }
+                        return Column(
+                          children: [
+                            for (final event in snapshot.data!)
+                              Card(
+                                child: ExpansionTile(
+                                  title: Text(
+                                    "Version ${event['revision']} · ${event['clinician']}",
+                                  ),
+                                  subtitle: Text(
+                                    "${DateTime.parse(event['amended_at'] as String).toLocal()}\n${event['reason']}",
+                                  ),
+                                  children: [
+                                    _Snapshot(
+                                      'Before',
+                                      event['previous'] as Json,
+                                    ),
+                                    _Snapshot(
+                                      'After',
+                                      event['current'] as Json,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                          ],
+                        );
+                      },
+                    ),
+                ],
                 if (r.filename != null) ...[
                   const Divider(height: 32),
                   Text(
@@ -378,6 +429,40 @@ class _RecordPageState extends ConsumerState<RecordPage> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _Snapshot extends StatelessWidget {
+  const _Snapshot(this.label, this.data);
+  final String label;
+  final Json data;
+  @override
+  Widget build(BuildContext context) {
+    final details = data['clinical'] as Json;
+    final lines = [
+      if (details['diagnosis'] != null) "Diagnosis · ${details['diagnosis']}",
+      if (data['note'] != '') "Notes · ${data['note']}",
+      if ((details['observations'] as String?)?.isNotEmpty ?? false)
+        "Observations · ${details['observations']}",
+      for (final item in (details['items'] as List? ?? []).cast<Json>())
+        [
+          for (final field in [
+            'medicine',
+            'strength',
+            'dose',
+            'frequency',
+            'route',
+            'duration',
+            'instructions',
+          ])
+            if ((item[field] as String?)?.isNotEmpty ?? false)
+              '$field · ${item[field]}',
+        ].join('\n'),
+    ];
+    return ListTile(
+      title: Text("$label · ${data['title']}"),
+      subtitle: Text(lines.join('\n')),
     );
   }
 }

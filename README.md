@@ -102,6 +102,7 @@ See the [operator guide](docs/OPERATIONS.md) for account provisioning, clinic ad
 npm run lint
 npm run typecheck
 npm --prefix backend run typecheck
+npm --prefix backend run test:config
 npm test
 npm run build
 ```
@@ -117,7 +118,7 @@ The suite provisions synthetic accounts, so use a development database. Provider
 
 ## Deployment status
 
-The authenticated application requires a running NestJS API and PostgreSQL. A static GitHub Pages showcase can introduce the project. Use synthetic records in demos and test environments. Razorpay and ClearTax features have been exercised in simulation. Provider sandbox validation, production security review, and ABDM/ABHA integration remain pending.
+The authenticated application requires a running NestJS API and PostgreSQL. A static GitHub Pages showcase can introduce the project. Use synthetic records in demos and test environments. The API checks required production settings at startup; run `NODE_ENV=production npm --prefix backend run preflight` in the target environment. Razorpay and ClearTax features have been exercised in simulation. Provider sandbox validation, production security review, and ABDM/ABHA integration remain pending.
 
 ## Feedback and support
 

@@ -12,6 +12,7 @@ This tracks the uploaded product build prompt against the working local applicat
 | Patient transparency | Paginated access-history API and web view. Flutter profile shows recent access events. |
 | Clinician and admin | Clinician application, admin verification, clinic memberships, consent-scoped records and consultation workflow. Admin dashboard includes aggregate security activity. |
 | Billing | Clinic subscriptions, payment links, autopay, refunds, GST PDFs and IRP adapter. Razorpay test flow was exercised; live provider filing and collections require production onboarding. |
+| Deployment safeguards | Production configuration preflight checks database, email, administrator MFA and enabled provider settings. API responses include no-store and defensive headers. |
 
 ## Remaining before a real pilot
 

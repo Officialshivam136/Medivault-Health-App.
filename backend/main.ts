@@ -82,6 +82,8 @@ import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { emailVerificationEnabled, sendEmailCode } from "./email-verification.js";
 import { connect } from "./db.js";
+import { validateProductionConfig } from "./production-config.js";
+validateProductionConfig();
 const db = await connect();
 if (process.env.NODE_ENV === "production" && !emailVerificationEnabled())
   throw Error("Gmail verification credentials required in production.");
@@ -1196,6 +1198,12 @@ app.useBodyParser("json", { limit: "3mb" });
 app.setGlobalPrefix("api/v1");
 app.use((r: Request, res: Response, next: () => void) => {
   res.setHeader("Cache-Control", "no-store");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  if (process.env.NODE_ENV === "production")
+    res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
   if (r.method === "POST" && !r.is("application/json")) {
     res.status(415).end();
     return;

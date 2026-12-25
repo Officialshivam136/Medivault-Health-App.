@@ -4,6 +4,8 @@
   "scripts": {
     "dev": "tsx main.ts",
     "typecheck": "tsc --noEmit",
+    "preflight": "tsx preflight.ts",
+    "test:config": "node --import tsx --test production-config.test.ts",
     "provision-doctor": "tsx provision-doctor.ts",
     "set-registration": "tsx set-registration.ts",
     "provision-admin": "tsx provision-admin.ts",

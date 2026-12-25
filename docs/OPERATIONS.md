@@ -2,6 +2,12 @@
 
 Start with the [repository setup](../README.md#quick-start). Use synthetic accounts and data throughout local development and pre-production exercises.
 
+## Production release preflight
+
+Set `NODE_ENV=production`, `DATABASE_URL`, `GMAIL_SMTP_USER`, `GMAIL_SMTP_APP_PASSWORD`, and a persistent `ADMIN_MFA_KEY` with at least 32 characters. Configure all three Razorpay values together if billing is enabled. Configure `IRP_MODE`, `IRP_CLEARTAX_TOKEN`, and `IRP_SIGNING_PUBLIC_KEY` together for GST registration. Mock payment and IRP modes are rejected at production startup. Run `npm --prefix backend run preflight` in the deployment environment before starting the API. This checks required settings without printing their values; it does not contact providers.
+
+Put the API behind HTTPS and restrict access to PostgreSQL. The API now sends no-store and defensive response headers; its HSTS header applies when `NODE_ENV=production` and assumes the public endpoint uses HTTPS. Test a database backup and restore, payment webhooks, email delivery, and IRP registration on staging before using real patient data. Review [MVP status](MVP_STATUS.md) for the remaining clinical and operational launch blockers.
+
 ## Clinician consultations and prescriptions
 
 Include DOCTOR_REGISTRATION_NUMBER when provisioning a verified prescriber. For an existing verified clinician missing this field, set DOCTOR_PHONE and DOCTOR_REGISTRATION_NUMBER after verification, then run npm --prefix backend run set-registration. Open a clinician session, request Consultation and Prescription categories and select the treatment permission. After the patient approves, refresh the clinician workspace and choose Start consultation. Completing the form creates the dated patient wallet entries. The same completion endpoint supports native applications and duplicate-safe retries.

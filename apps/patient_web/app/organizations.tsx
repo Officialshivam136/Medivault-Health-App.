@@ -171,6 +171,7 @@ export function ClinicManagement() {
               <article className="grant" key={m.id}>
                 <strong>{m.name}</strong>
                 <p>{m.removed_at ? "Membership ended" : "Active member"}</p>
+                {!m.removed_at && <small>Removing this membership cancels its upcoming visits and withdraws open slots.</small>}
                 {!m.removed_at && (
                   <button
                     className="secondary"

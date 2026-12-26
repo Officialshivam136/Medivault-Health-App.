@@ -177,3 +177,58 @@ CREATE TABLE IF NOT EXISTS conditions (
  CHECK((status='Active' AND resolved_date IS NULL) OR (status='Resolved' AND resolved_date IS NOT NULL AND resolved_date>=onset_date))
 );
 CREATE INDEX IF NOT EXISTS conditions_patient_onset ON conditions(patient,onset_date DESC);
+
+CREATE TABLE IF NOT EXISTS appointment_slots (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ doctor uuid NOT NULL REFERENCES accounts,
+ membership_id uuid REFERENCES organization_memberships,
+ clinic text NOT NULL,
+ starts_at timestamptz NOT NULL CHECK(mod(extract(epoch FROM starts_at),1800)=0),
+ withdrawn_at timestamptz,
+ UNIQUE (id,doctor,starts_at)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS open_doctor_time ON appointment_slots(doctor,starts_at) WHERE withdrawn_at IS NULL;
+CREATE INDEX IF NOT EXISTS slot_calendar ON appointment_slots(starts_at) WHERE withdrawn_at IS NULL;
+CREATE TABLE IF NOT EXISTS follow_ups (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ patient uuid NOT NULL REFERENCES accounts,
+ doctor uuid REFERENCES accounts,
+ consultation_id uuid UNIQUE REFERENCES consultations,
+ due_at timestamptz NOT NULL,
+ status text NOT NULL DEFAULT 'Open' CHECK(status IN ('Open','Booked','Done','Dismissed')),
+ UNIQUE(id,patient)
+);
+CREATE INDEX IF NOT EXISTS patient_follow_ups ON follow_ups(patient,due_at);
+CREATE TABLE IF NOT EXISTS appointments (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ slot_id uuid NOT NULL,
+ patient uuid NOT NULL REFERENCES accounts,
+ doctor uuid NOT NULL,
+ starts_at timestamptz NOT NULL,
+ follow_up_id uuid,
+ status text NOT NULL DEFAULT 'Booked' CHECK(status IN ('Booked','Cancelled','Completed','Rescheduled')),
+ created_at timestamptz NOT NULL DEFAULT now(),
+ FOREIGN KEY(slot_id,doctor,starts_at) REFERENCES appointment_slots(id,doctor,starts_at),
+ FOREIGN KEY(follow_up_id,patient) REFERENCES follow_ups(id,patient)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS occupied_slot ON appointments(slot_id) WHERE status='Booked';
+CREATE UNIQUE INDEX IF NOT EXISTS occupied_patient ON appointments(patient,starts_at) WHERE status='Booked';
+CREATE UNIQUE INDEX IF NOT EXISTS booked_follow_up ON appointments(follow_up_id) WHERE status='Booked';
+CREATE INDEX IF NOT EXISTS patient_calendar ON appointments(patient,starts_at);
+CREATE INDEX IF NOT EXISTS doctor_calendar ON appointments(doctor,starts_at);
+
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS reminders_enabled boolean NOT NULL DEFAULT true;
+CREATE TABLE IF NOT EXISTS notifications (
+ id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ recipient uuid NOT NULL REFERENCES accounts,
+ kind text NOT NULL,
+ message text NOT NULL,
+ target text NOT NULL CHECK(target IN ('Appointments','Sharing','Records')),
+ available_at timestamptz NOT NULL DEFAULT now(),
+ read_at timestamptz,
+ retired_at timestamptz,
+ reminder_for uuid,
+ expires_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS notification_feed ON notifications(recipient,available_at DESC,id DESC) WHERE retired_at IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS scheduled_alert ON notifications(recipient,reminder_for) WHERE retired_at IS NULL;

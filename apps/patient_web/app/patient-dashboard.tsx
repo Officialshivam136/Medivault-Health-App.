@@ -31,6 +31,7 @@ export const patientSections = [
   "Overview",
   "Records",
   "Medications",
+  "Appointments",
   "Sharing",
   "Profile",
 ] as const;
@@ -38,6 +39,7 @@ export const patientTitles: Record<string, string> = {
   Overview: "Health overview",
   Records: "Medical records",
   Medications: "Medications",
+  Appointments: "Appointments",
   Sharing: "Sharing & consent",
   Profile: "Profile & settings",
 };
@@ -45,6 +47,7 @@ export const patientDescriptions: Record<string, string> = {
   Overview: "Your health information, all in one place.",
   Records: "Find reports, prescriptions, and visits in your health history.",
   Medications: "Track the medicines you take and those you took previously.",
+  Appointments: "Book a visit and keep track of follow-ups.",
   Sharing: "Manage clinician access to your health information.",
   Profile: "Manage your personal details and patient-reported allergies.",
 };

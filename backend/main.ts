@@ -84,6 +84,11 @@ import { readFileSync } from "node:fs";
 import { z } from "zod";
 import { emailVerificationEnabled, sendEmailCode } from "./email-verification.js";
 import { connect } from "./db.js";
+import {
+  booking, calendar, careRole, changeVisit, personalReminder, publishSlots,
+  reminderInput, reserve, resolveFollowUp, withdraw,
+} from "./appointments.js";
+import { inbox, markNotifications, notificationFilter, notificationId } from "./notifications.js";
 import { validateProductionConfig } from "./production-config.js";
 validateProductionConfig();
 await initializeStore();
@@ -419,6 +424,68 @@ class Api {
   }
   @Get("me") me(@Req() r: Request) {
     return actor(r);
+  }
+
+  @Get("appointments") async schedule(@Req() r: Request) {
+    return calendar(db, await actor(r), r.query.summary === "1");
+  }
+
+  @Post("appointments/slots") async availability(@Req() r: Request, @Body() body: unknown) {
+    return publishSlots(db, (await actor(r, "doctor")).id, body);
+  }
+
+  @Post("appointments/slots/:id/withdraw") async withdrawSlot(@Req() r: Request, @Param("id") id: string) {
+    return withdraw(db, (await actor(r, "doctor")).id, z.uuid().parse(id));
+  }
+
+  @Post("appointments") async book(@Req() r: Request, @Body() body: unknown) {
+    return reserve(db, (await actor(r, "patient")).id, booking.parse(body));
+  }
+
+  @Post("appointments/:id/reschedule") async reschedule(
+    @Req() r: Request, @Param("id") id: string, @Body() body: unknown,
+  ) {
+    return reserve(db, (await actor(r, "patient")).id,
+      booking.pick({ slot_id: true }).parse(body), z.uuid().parse(id));
+  }
+
+  @Post("appointments/:id/cancel") async cancelVisit(@Req() r: Request, @Param("id") id: string) {
+    return changeVisit(db, await actor(r), z.uuid().parse(id), "cancel");
+  }
+
+  @Post("appointments/:id/complete") async finishVisit(@Req() r: Request, @Param("id") id: string) {
+    return changeVisit(db, await actor(r, "doctor"), z.uuid().parse(id), "complete");
+  }
+
+  @Post("follow-ups") async remindMe(@Req() r: Request, @Body() body: unknown) {
+    return personalReminder(db, (await actor(r, "patient")).id, reminderInput.parse(body).due_at);
+  }
+
+  @Post("follow-ups/:id/status") async closeReminder(
+    @Req() r: Request, @Param("id") id: string, @Body() body: unknown,
+  ) {
+    const patient = await actor(r, "patient");
+    const { status } = z.object({ status: z.enum(["Done", "Dismissed"]) }).strict().parse(body);
+    return resolveFollowUp(db, patient.id, z.uuid().parse(id), status);
+  }
+
+  @Get("notifications") async notifications(@Req() r: Request) {
+    return inbox(db, careRole(await actor(r)).id, notificationFilter.parse(r.query));
+  }
+
+  @Post("notifications/read-all") async readAll(@Req() r: Request) {
+    return markNotifications(db, careRole(await actor(r)).id);
+  }
+
+  @Post("notifications/:id/read") async readOne(@Req() r: Request, @Param("id") id: string) {
+    return markNotifications(db, careRole(await actor(r)).id, notificationId.parse(id));
+  }
+
+  @Post("notifications/preferences") async preferences(@Req() r: Request, @Body() body: unknown) {
+    const patient = await actor(r, "patient");
+    const input = z.object({ reminders_enabled: z.boolean() }).strict().parse(body);
+    await db.query("update accounts set reminders_enabled=$2 where id=$1", [patient.id, input.reminders_enabled]);
+    return input;
   }
 
   @Get("patients/me/profile") async patientProfile(@Req() r: Request) {
@@ -905,7 +972,14 @@ class Api {
         .object({ status: z.enum(["Approved", "Denied", "Revoked"]) })
         .parse(body);
     const q = await db.query(
-      "with changed as (update grants set status=$1 where id=$2 and patient=$3 and expiry>=current_date and status=$4 and ($1<>'Approved' or membership_id is null or exists(select 1 from organization_memberships m where m.id=membership_id and m.removed_at is null)) returning id) insert into audit(actor,grant_id,event) select $3,id,$1 from changed returning event",
+      `with changed as (
+         update grants set status=$1 where id=$2 and patient=$3 and expiry>=current_date and status=$4
+         and ($1<>'Approved' or membership_id is null or exists(select 1 from organization_memberships m where m.id=membership_id and m.removed_at is null))
+         returning id,doctor
+       ), alerted as (
+         insert into notifications(recipient,kind,message,target)
+         select doctor,'Access update','A patient changed your access request to ' || $1 || '.','Sharing' from changed
+       ) insert into audit(actor,grant_id,event) select $3,id,$1 from changed returning event`,
       [
         status,
         z.uuid().parse(id),

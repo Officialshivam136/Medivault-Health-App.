@@ -12,6 +12,8 @@ This tracks the uploaded product build prompt against the working local applicat
 | Document protection | Private encrypted objects, integrity checks, optional development scanning, required production ClamAV and versioned S3. Migration and document backup, verification and restore commands are available. |
 | Consent | Verified clinician requests with purpose, category, record dates, expiry and treatment scope. Patient approval, denial and revocation. Record, document, medication, allergy and condition reads check active consent. |
 | Patient transparency | Paginated access-history API and web view. Flutter profile shows recent access events. |
+| Appointments | Verified doctors publish half-hour practice or clinic slots. Patients book, reschedule and cancel. Doctors can cancel and complete visits. Removing a membership cancels its upcoming bookings and withdraws open slots. |
+| Follow-ups and notifications | Consultation recommendations, personal reminders, booking links and reminder preferences. The web inbox supports read status, unread filtering, earlier messages and links to appointments, sharing and records. |
 | Clinician and admin | Clinician application, admin verification, clinic memberships, consent-scoped records and consultation workflow. Admin dashboard includes aggregate security activity. |
 | Billing | Clinic subscriptions, payment links, autopay, refunds, GST PDFs and IRP adapter. Razorpay test flow was exercised; live provider filing and collections require production onboarding. |
 | Deployment safeguards | Production configuration preflight checks database, email, administrator MFA and enabled provider settings. API responses include no-store and defensive headers. |
@@ -20,7 +22,7 @@ This tracks the uploaded product build prompt against the working local applicat
 
 1. Validate the real S3 bucket, restricted IAM role, ClamAV service and recovery of matching database, file and key backups in staging. Local tests cover encrypted files, Windows Defender, simulated S3 and ClamAV, and document recovery.
 2. Have clinical reviewers validate the correction workflow, including changes to previously issued prescriptions. Electronic signing is pending.
-3. Complete structured clinical observations, follow-ups, data export/correction requests, notification preferences, account lifecycle and detailed incident response workflows. The current administrator activity view is aggregate only.
+3. Complete structured clinical observations, data export/correction requests, account lifecycle and detailed incident response workflows. The current administrator activity view is aggregate only. Scheduling and inbox screens are web-only. External reminder delivery and native notifications remain out of scope for the local build.
 4. Complete OpenAPI contracts, dedicated schema migrations, repeatable database backup/restore tests, telemetry, load testing, automated dependency scanning and a formal security review. The NestJS API uses parameterized SQL with PostgreSQL. Prisma and Redis remain outside this build.
 5. Validate the web and Flutter clients on real devices, including accessibility, Hindi copy and offline/error states. Android/iOS store signing and release review remain separate.
 6. Validate Razorpay, GST/IRP and email delivery against the chosen production hosting environment, then set HTTPS, secrets, backups and incident procedures. Do not use real medical data on the localhost or test provider setup.

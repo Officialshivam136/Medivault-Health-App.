@@ -5,6 +5,8 @@ import {
 } from "@nestjs/common";
 import type { Pool } from "pg";
 import { z } from "zod";
+import { closeMembershipSchedule } from "./appointments.js";
+import { notify } from "./notifications.js";
 
 const label = z.string().trim().min(1).max(200);
 export const clinicInput = z.object({ name: label, city: label }).strict();
@@ -56,13 +58,23 @@ export async function removeMembership(
   id: string,
   admin: string,
 ) {
-  const result = await db.query(
-    "update organization_memberships set removed_at=now(),removed_by=$3 where id=$1 and organization=$2 and removed_at is null returning id",
-    [id, clinic, admin],
-  );
-  if (!result.rowCount)
-    throw new NotFoundException("Active membership unavailable");
-  return result.rows[0];
+  const c = await db.connect();
+  try {
+    await c.query("begin");
+    const result = await c.query(
+      "update organization_memberships set removed_at=now(),removed_by=$3 where id=$1 and organization=$2 and removed_at is null returning id",
+      [id, clinic, admin],
+    );
+    if (!result.rowCount) throw new NotFoundException("Active membership unavailable");
+    await closeMembershipSchedule(c, id);
+    await c.query("commit");
+    return result.rows[0];
+  } catch (e) {
+    await c.query("rollback");
+    throw e;
+  } finally {
+    c.release();
+  }
 }
 export async function requestGrant(
   db: Pool,
@@ -90,7 +102,7 @@ export async function requestGrant(
         throw new ForbiddenException("Active clinic membership required");
     }
     const q = await c.query(
-      "insert into grants(patient,doctor,purpose,categories,start_date,end_date,expiry,allow_treatment,membership_id) select id,$2,$3,$4,$5,$6,$7,$8,$9 from accounts where health_id=$1 and role='patient' returning id,status",
+      "insert into grants(patient,doctor,purpose,categories,start_date,end_date,expiry,allow_treatment,membership_id) select id,$2,$3,$4,$5,$6,$7,$8,$9 from accounts where health_id=$1 and role='patient' returning id,status,patient",
       [
         input.health_id,
         doctor,
@@ -104,8 +116,9 @@ export async function requestGrant(
       ],
     );
     if (!q.rowCount) throw new NotFoundException("Patient unavailable");
+    await notify(c, q.rows[0].patient, "Access requested", "A verified clinician requested access to your records.", "Sharing");
     await c.query("commit");
-    return q.rows[0];
+    return { id: q.rows[0].id, status: q.rows[0].status };
   } catch (e) {
     await c.query("rollback");
     throw e;

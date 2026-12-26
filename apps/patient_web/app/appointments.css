@@ -1,0 +1,100 @@
+.short-visit-label { display: none; }
+.headerinner:has(.inbox-bell) { gap: 16px; }
+.headerinner .patient-navigation { margin-inline: auto; }
+.inbox-bell {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  position: relative;
+  color: var(--green);
+  margin-left: auto;
+}
+.inbox-bell span {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  font-size: 11px;
+  font-weight: 650;
+  color: white;
+  background: #22694f;
+  border-radius: 20px;
+  padding: 2px 5px;
+}
+.inbox-modal { width: min(520px, calc(100vw - 24px)); }
+.inbox-modal h2, .visit-panel h2 { margin: 0; font-size: 19px; letter-spacing: -.45px; }
+.inbox-modal > .secondary { margin: 16px; }
+.inbox-tools { padding: 14px 18px; flex-wrap: wrap; }
+.inbox-tools button[aria-pressed] { padding: 7px 10px; font-size: 13px; font-weight: 600; border-radius: 8px; }
+.inbox-tools button[aria-pressed=true] { background: #e4f2e8; color: var(--green); }
+.inbox-tools .textbtn { margin-left: auto; }
+.inbox-setting { font-size: 13px; margin: 0 18px 14px; accent-color: var(--green); }
+.inbox-item { display: flex; gap: 14px; border-top: 1px solid var(--line); padding: 18px 22px; overflow-wrap: anywhere; }
+.inbox-item[data-unread=true] { background: #f2f8f4; box-shadow: inset 3px 0 #458162; }
+.inbox-item p { margin: 5px 0; line-height: 1.45; }
+.inbox-item time, .open-slot small { display: block; color: var(--muted); font-size: 12px; margin-top: 5px; }
+.inbox-item .btnrow { margin-top: 10px; flex-wrap: wrap; }
+.overview-actions { gap: 10px; flex-wrap: wrap; }
+.visit-preview { width: 100%; display: flex; padding: 15px 18px; margin-bottom: 16px; align-items: center; text-align: left; gap: 15px; }
+.visit-preview > span:nth-child(2) { display: grid; gap: 6px; overflow-wrap: anywhere; }
+.visit-preview > svg { flex-shrink: 0; color: var(--green); margin-left: auto; }
+.visit-toolbar, .visit-title, .open-slot { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.visit-toolbar { color: var(--muted); font-size: 13px; margin: 4px 0 16px; flex-wrap: wrap; }
+.visit-layout { display: grid; grid-template-columns: minmax(0,1.2fr) minmax(0,1fr); align-items: start; gap: 20px; }
+.visit-column, .visit-panel:not(details), .visit-panel label { display: grid; gap: 16px; min-width: 0; }
+.visit-panel { padding: clamp(16px,2vw,26px); overflow-wrap: anywhere; }
+.visit-panel h2, .visit-card p { display: flex; align-items: center; gap: 9px; }
+.visit-panel h2 svg, .visit-card svg { flex-shrink: 0; color: var(--green); }
+.visit-panel h2 small { background: #e7f2ea; color: var(--green); border-radius: 14px; padding: 3px 8px; font-size: 12px; }
+.visit-panel summary { font-weight: 600; cursor: pointer; }
+.visit-panel h3, .visit-panel label { margin: 0; font-size: 13px; font-weight: 600; gap: 7px; }
+.visit-panel p { color: var(--muted); margin: 0; line-height: 1.55; }
+.visit-panel[open] p { margin-top: 10px; }
+.visit-panel select, .visit-panel input { width: 100%; font-weight: 400; font-size: 14px; }
+.visit-panel form, .visit-panel > * { min-width: 0; }
+.visit-panel button:disabled, .inbox-modal button:disabled { cursor: default; opacity: .5; }
+.visit-panel .btnrow { flex-wrap: wrap; }
+.visit-feedback { background: #e7f3ea; color: #23583d; padding: 14px; border-radius: 10px; }
+.visit-feedback[role=alert] { background: #fff0e9; color: #853c1b; }
+.visit-times { display: grid; grid-template-columns: repeat(auto-fit,minmax(90px,1fr)); gap: 9px; }
+.visit-times button { border-radius: 8px; color: var(--green); border: 1px solid #b7cfbf; background: #f8fbf8; padding: 12px 6px; font-size: 14px; }
+.visit-times button[aria-pressed=true] { color: white; background: var(--green); border-color: var(--green); }
+.visit-card, .open-slot { border-top: 1px solid var(--line); padding-top: 16px; }
+.visit-card { display: grid; gap: 12px; }
+.visit-card strong { font-size: 15px; color: var(--green); }
+.visit-title b { font-size: 16px; }
+.visit-confirm { display: grid; gap: 12px; padding: 14px; border-radius: 10px; background: #faf4e8; }
+.visit-fields { display: grid; grid-template-columns: 1.1fr 1fr; gap: 12px; }
+@media (max-width: 1210px) {
+  .patient-navigation button { padding: 10px 8px; gap: 5px; }
+  .long-visit-label { display: none; }
+  .short-visit-label { display: inline; }
+}
+@media (min-width: 721px) and (max-width: 1030px) {
+  .headerinner:has(.patient-navigation) { height: auto; padding: 12px 0; flex-wrap: wrap; }
+  .headerinner .patient-navigation { order: 4; width: 100%; }
+}
+@media (max-width: 820px) {
+  .visit-layout { grid-template-columns: minmax(0,1fr); }
+  .visit-layout > div:last-child { grid-row: 1; }
+}
+@media (max-width: 720px) {
+  .headerinner:has(.inbox-bell) { gap: 7px; }
+  .headerinner .patient-navigation { gap: 0; padding-inline: 2px; }
+  .headerinner .patient-navigation button { font-size: clamp(8px,2.35vw,11px); padding: 6px 0; width: auto; flex: 1; }
+  .patient-navigation button small { right: 0; }
+  .inbox-item { padding: 15px; gap: 10px; }
+  .inbox-tools { gap: 5px; }
+  .inbox-bell { width: 32px; height: 32px; }
+  .visit-panel { scroll-margin: 16px; }
+  .visit-layout > div:last-child { scroll-margin-bottom: 80px; }
+  .sectionlabel:has(.btnrow) { flex-wrap: wrap; gap: 10px; }
+  .sectionlabel .btnrow { flex-wrap: wrap; }
+}
+@media (max-width: 375px) {
+  .headerinner:has(.inbox-bell) .logo { font-size: 19px; gap: 5px; }
+  .visit-fields { grid-template-columns: 1fr; }
+}

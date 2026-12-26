@@ -52,6 +52,29 @@ The clinician web app checks GET /consents/{grantId}/access-status while a recor
 Conditions use a separate Condition category. The patient can add a condition and mark it Resolved or Active; these entries retain patient-reported provenance. Clinician reads select conditions by onset_date within the approved range, check the current grant, and write an audit event. A consultation diagnosis remains a clinician-authored record and is not automatically turned into a patient-reported condition.
 
 New patient attachments and doctor evidence use private encrypted objects. The API can still read older PostgreSQL attachments. A detected threat returns 400. A configured scanner outage, unavailable object or failed integrity check returns 503. The [operator guide](OPERATIONS.md) covers migration and recovery.
+## Appointments, follow-ups and notifications
+
+These authenticated routes use the same v1 session as the wallet. Send ISO 8601 timestamps with an explicit offset or `Z`. The web client displays times in Asia/Kolkata. Slot, appointment, membership and follow-up IDs are UUIDs. Treat notification IDs and cursors as opaque strings.
+
+| Route | User and request | Behaviour |
+| --- | --- | --- |
+| `GET /appointments` | Patient or verified doctor | Returns `slots`, `appointments` and `follow_ups`. Patients see available slots across practices and their own visits and follow-ups. Doctors see their own slots and visits. `?summary=1` omits availability and shows future bookings and open follow-ups. |
+| `POST /appointments/slots` | Verified doctor with `starts_at`, optional `count` (1–16) and optional `membership_id` | Publishes consecutive 30-minute slots on the half hour. Start in the next 366 days. Clinic slots require the doctor's active membership. |
+| `POST /appointments/slots/{id}/withdraw` | Owning doctor, `{}` | Withdraw a future unbooked slot. |
+| `POST /appointments` | Patient with `slot_id` and optional `follow_up_id` | Creates a booking. A clinician follow-up must match the doctor. Conflicts return 409. |
+| `POST /appointments/{id}/reschedule` | Patient with new `slot_id` | Atomically moves a future visit to a different time with the same doctor and clinic. Returns the replacement appointment ID. |
+| `POST /appointments/{id}/cancel` | Patient or assigned doctor, `{}` | Cancels a future visit and reopens any linked follow-up. Patient cancellation releases the time. Doctor cancellation withdraws the slot. Ending a clinic membership cancels its future visits and withdraws all remaining future slots. |
+| `POST /appointments/{id}/complete` | Assigned doctor, `{}` | Completes a started visit and marks a linked follow-up done. |
+| `POST /follow-ups` | Patient with future `due_at` | Creates a personal reminder. |
+| `POST /follow-ups/{id}/status` | Patient with `status` of `Done` or `Dismissed` | Closes an open reminder. |
+| `GET /notifications` | Patient or verified doctor, optional `unread=1` and `before` cursor | Returns up to 30 newest visible `items`, `next_cursor`, `unread_count` and `reminders_enabled`. Pass the previous page's cursor as `before`. |
+| `POST /notifications/{id}/read` or `POST /notifications/read-all` | Recipient, `{}` | Marks one or all currently visible messages read. |
+| `POST /notifications/preferences` | Patient, `{"reminders_enabled":false}` or `true` | Hides or restores scheduled reminders. Other account updates stay visible. |
+
+Booking shows the patient's name and Health ID to the assigned doctor for a separate consent request. The booking itself grants no record or treatment access. A slot and a patient can each have only one active booking at the same time.
+
+Notifications are stored with the event in PostgreSQL. The inbox returns them when due, including after a server restart. The web client refreshes the bell every 15 seconds while visible. A patient receives one advance reminder 24 hours before a visit, or one hour or ten minutes before a short-notice visit, whichever still lies in the future. Bookings within ten minutes receive only the confirmation. Reminders expire at the start of the visit. Booking, cancelling or rescheduling retires superseded reminders. Delivery is in-app only.
+
 ## Complete a consultation
 
 A verified clinician requests access with POST /consents. Include allow_treatment: true and Consultation in categories. Include Prescription when requesting prescribing permission. The field defaults to false on existing and new requests. The patient reviews the permission, categories, purpose, record dates and expiry before approving.
@@ -81,6 +104,8 @@ POST /consents/{grantId}/consultations completes a consultation and optionally i
 Use a new client-generated UUID for each completed encounter. An identical retry under an active grant returns the original identifiers. Reusing the UUID with different contents returns 409. An empty items array completes a consultation alone. At most 30 prescription items are accepted. The server derives patient and clinician identifiers, organization and registration details. Missing clinician registration prevents prescription issuance. The response contains the consultation record id and nullable prescription_id.
 
 Both wallet entries, their relationship and the clinical audit event commit together. GET /records returns the patient's entries, including the clinical object for clinician-authored records. The prescription includes consultation_id, clinician and patient identity snapshots and structured items. Read-scoped clinicians see only the respective approved categories through the existing scoped records endpoint. Issuance does not add a patient-reported medication. Electronic signing remains pending.
+
+An optional `follow_up_date` in `YYYY-MM-DD` format must be after the consultation date and still in the future at 9 am IST. Saving it creates an open follow-up, an immediate recommendation and a reminder for 9 am IST on that day. Retrying the same submission does not duplicate these entries.
 
 ### Clinical corrections
 

@@ -2,6 +2,7 @@ import { BadRequestException, ForbiddenException, NotFoundException, ConflictExc
 import type { Pool, PoolClient } from "pg";
 import { isDeepStrictEqual } from "node:util";
 import { prescriptionItem } from "./encounters.js";
+import { notify } from "./notifications.js";
 import { z } from "zod";
 
 const short = z.string().trim().min(1).max(200);
@@ -63,6 +64,8 @@ export async function amendRecord(
     "insert into record_amendments(record_id,revision,actor,reason,previous,current) values($1,$2,$3,$4,$5,$6)",
     [recordId, revision, grant.doctor, input.reason, previous, current],
   );
+  await notify(c, grant.patient, input.category + " corrected",
+    "Your clinician saved a correction. Review the version history in Records.", "Records");
   return { id: recordId, revision };
 }
 

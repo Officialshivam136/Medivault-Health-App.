@@ -1,8 +1,10 @@
 "use client";
+import "./appointments.css";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import {
   Activity,
+  CalendarDays,
   FolderClosed,
   ShieldCheck,
   LogOut,
@@ -79,7 +81,9 @@ import {
   type PatientProfile,
   type Allergy,
 } from "./patient-dashboard";
-const patientIcons = [LayoutGrid, FolderClosed, Pill, ShieldCheck, Settings2];
+import { Appointments, VisitPreview } from "./appointments";
+import { NotificationCentre } from "./notification-centre";
+const patientIcons = [LayoutGrid, FolderClosed, Pill, CalendarDays, ShieldCheck, Settings2];
 export default function Live() {
   const hydrated = useHydrated();
   const [me, user] = useState<Account | null>(null),
@@ -115,6 +119,9 @@ export default function Live() {
     [shared, view] = useState<LiveRecord[]>([]);
   const [sharedAllergies, setSharedAllergies] = useState<Allergy[]>([]);
   const [sharedVersion, reloadShared] = useState(0);
+  const [noticeVersion, updateNotices] = useState(0);
+  const [scheduleVersion, refreshSchedule] = useState(0);
+  const [accessTarget, setAccessTarget] = useState<{ health: string; membership: string | null }>();
   async function refresh() {
     const a = await api("me");
     if (a.role === "admin" || (a.role === "doctor" && !a.verified)) {
@@ -140,7 +147,7 @@ export default function Live() {
     setAccessEvents(history?.events ?? []);
     setAccessCursor(history?.next_cursor ?? null);
     if (a.role === "doctor")
-      tab((s) => (s === "Billing" ? "Billing" : "Sharing"));
+      tab((s) => (s === "Billing" || s === "Appointments" ? s : "Sharing"));
   }
   useEffect(() => {
     api("auth/email/config").then((config) => setEmailRequired(config.required)).catch(() => {});
@@ -153,6 +160,8 @@ export default function Live() {
   }, []);
 
   function go(s: string) {
+    if (s !== "Sharing") select("");
+    setAccessTarget(undefined);
     tab(s);
     show(false);
     msg("");
@@ -380,7 +389,7 @@ export default function Live() {
                     onClick={() => go(s)}
                   >
                     <Icon size={16} />
-                    {s}
+                    {s === "Appointments" ? <><span className="long-visit-label">Appointments</span><span className="short-visit-label">Visits</span></> : s}
                     {s === "Sharing" && pending.length > 0 && (
                       <small aria-hidden="true">{pending.length}</small>
                     )}
@@ -388,6 +397,14 @@ export default function Live() {
                 );
               })}
             </nav>
+          )}
+          {me && (me.role === "patient" || (me.role === "doctor" && me.verified)) && (
+            <NotificationCentre patient={me.role === "patient"} version={noticeVersion}
+              navigate={(s) => {
+                go(s);
+                if (s === "Appointments") refreshSchedule(v => v + 1);
+                void run(refresh);
+              }} />
           )}
           {me ? (
             <button
@@ -429,7 +446,7 @@ export default function Live() {
                     ? "Doctor application"
                     : me.role === "patient"
                       ? patientTitles[section]
-                      : "Health workspace"
+                      : section === "Appointments" ? "Appointments" : "Health workspace"
                 : register
                   ? "Create your patient account"
                   : "Welcome to MediVault"}
@@ -447,7 +464,7 @@ export default function Live() {
             </p>
           </div>
           {me?.role === "patient" && section === "Overview" && (
-            <button className="textbtn" onClick={() => run(refresh)}>
+            <button className="textbtn" onClick={() => { updateNotices(n => n + 1); void run(refresh); }}>
               Refresh dashboard
             </button>
           )}
@@ -580,7 +597,7 @@ export default function Live() {
           <ApplicationStatus refresh={refresh} />
         ) : (
           <>
-            {me.role === "doctor" && (
+            {me.role === "doctor" && section !== "Appointments" && (
               <div className="herogrid">
                 <section className="welcome">
                   <div className="welcomeinner">
@@ -604,6 +621,9 @@ export default function Live() {
             {me.role === "patient" && section === "Overview" && (
               <>
                 <div className="overview-actions">
+                  <button className="secondary" onClick={() => go("Appointments")}>
+                    <CalendarDays size={16} /> Book a visit
+                  </button>
                   <button
                     className="primary"
                     onClick={() => {
@@ -614,6 +634,7 @@ export default function Live() {
                     <Plus size={16} /> Add record
                   </button>
                 </div>
+                <VisitPreview key={noticeVersion} open={() => go("Appointments")} />
                 <PatientOverview
                   name={me.name}
                   id={me.health_id}
@@ -663,20 +684,18 @@ export default function Live() {
                   {(me.role === "patient"
                     ? []
                     : billingClinics.length
-                      ? ["Sharing", "Billing"]
-                      : ["Sharing"]
+                      ? ["Sharing", "Appointments", "Billing"]
+                      : ["Sharing", "Appointments"]
                   ).map((s) => (
                     <button
                       key={s}
                       className={section === s ? "primary" : "secondary"}
                       onClick={() => {
-                        tab(s);
-                        show(false);
-                        msg("");
+                        go(s);
                       }}
                     >
-                      {s === "Records" ? (
-                        <FolderClosed size={16} />
+                      {s === "Appointments" ? (
+                        <CalendarDays size={16} />
                       ) : (
                         <ShieldCheck size={16} />
                       )}{" "}
@@ -684,9 +703,9 @@ export default function Live() {
                     </button>
                   ))}
                 </div>
-                {section !== "Billing" &&
+                {section !== "Billing" && section !== "Appointments" &&
                   (section !== "Sharing" || me.role === "doctor") && (
-                    <button className="textbtn" onClick={() => show(!form)}>
+                    <button className="textbtn" onClick={() => { setAccessTarget(undefined); show(!form); }}>
                       <Plus size={15} />
                       {form
                         ? "Close form"
@@ -768,7 +787,7 @@ export default function Live() {
                     <>
                       <label>
                         Patient health ID
-                        <input name="health_id" required />
+                        <input name="health_id" required defaultValue={accessTarget?.health} />
                       </label>
                       <label>
                         Clinical purpose
@@ -779,6 +798,7 @@ export default function Live() {
                         <select
                           aria-label="Clinic affiliation"
                           name="membership_id"
+                          defaultValue={accessTarget?.membership || ""}
                         >
                           <option value="">Individual practice</option>
                           {memberships.map((m) => (
@@ -835,7 +855,16 @@ export default function Live() {
               </section>
             )}
             {section === "Overview" ||
-            section === "Profile" ? null : section === "Billing" &&
+            section === "Profile" ? null : section === "Appointments" ? (
+              <Appointments key={scheduleVersion} doctor={me.role === "doctor"} memberships={memberships}
+                changed={() => updateNotices(n => n + 1)}
+                requestAccess={(health, membership) => {
+                  go("Sharing");
+                  setAccessTarget({ health, membership });
+                  show(true);
+                }}
+              />
+            ) : section === "Billing" &&
               billingClinics.length ? (
               <ClinicBilling clinics={billingClinics} />
             ) : (

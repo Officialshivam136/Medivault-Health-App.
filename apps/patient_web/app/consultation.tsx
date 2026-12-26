@@ -20,6 +20,7 @@ export interface ClinicalDetails {
   registration_number: string | null;
   diagnosis?: string;
   observations?: string;
+  follow_up_date?: string;
   consultation_id?: string;
   items?: Item[];
 }
@@ -42,6 +43,7 @@ export function ClinicalSummary({ value: v }: { value: ClinicalDetails }) {
           <strong>Observations</strong> · {v.observations}
         </p>
       )}
+      {v.follow_up_date && <p><strong>Follow-up recommended</strong> · {v.follow_up_date}</p>}
       {v.items?.map((item, i) => (
         <dl key={i}>
           {fields
@@ -122,6 +124,7 @@ export function ConsultationForm({
     try {
       await save({
         submission_id: key,
+        follow_up_date: f.get("follow_up_date") || undefined,
         ...Object.fromEntries(
           ["date", "complaint", "diagnosis", "notes", "observations"].map(
             (k) => [k, f.get(k)],
@@ -177,6 +180,11 @@ export function ConsultationForm({
           <label>
             Observations
             <textarea name="observations" maxLength={2000} />
+          </label>
+          <label>
+            Follow-up date (optional)
+            <input name="follow_up_date" type="date" />
+            <small>The patient receives a reminder at 9 am IST on this date. They choose a slot separately.</small>
           </label>
           {canPrescribe && <PrescriptionFields lines={lines} setLines={setLines} />}
           <div className="btnrow">

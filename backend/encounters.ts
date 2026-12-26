@@ -6,6 +6,8 @@ import {
 import type { PoolClient } from "pg";
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import { createFollowUp } from "./appointments.js";
+import { notify } from "./notifications.js";
 const short = z.string().trim().min(1).max(200);
 export const prescriptionItem = z
   .object({
@@ -26,6 +28,7 @@ export const encounter = z
     diagnosis: short,
     notes: z.string().trim().max(10000),
     observations: z.string().trim().max(2000),
+    follow_up_date: z.iso.date().optional(),
     items: z.array(prescriptionItem).max(30).default([]),
   })
   .strict();
@@ -78,6 +81,8 @@ export async function recordEncounter(
     throw new BadRequestException(
       "Clinician registration details required for prescribing",
     );
+  if (b.follow_up_date && b.follow_up_date <= b.date)
+    throw new BadRequestException("Follow-up must be after the consultation date.");
   const insert = async (
     category: string,
     title: string,
@@ -105,6 +110,7 @@ export async function recordEncounter(
   const id = await insert("Consultation", b.complaint, b.notes, {
     diagnosis: b.diagnosis,
     observations: b.observations,
+    follow_up_date: b.follow_up_date,
   });
   const prescription_id = b.items.length
     ? await insert("Prescription", "Prescription · " + b.complaint, "", {
@@ -116,5 +122,10 @@ export async function recordEncounter(
     "insert into consultations(id,grant_id,submission_id,payload_hash,prescription_id) values($1,$2,$3,$4,$5)",
     [id, grantId, b.submission_id, hash, prescription_id],
   );
+  await notify(c, g.patient, prescription_id ? "New prescription" : "New consultation",
+    prescription_id ? "Your consultation and prescription are in Records." : "Your consultation is in Records.", "Records");
+  if (b.follow_up_date)
+    await createFollowUp(c, g.patient, new Date(b.follow_up_date + "T09:00:00+05:30"),
+      { doctor: g.doctor, consultation: id });
   return { id, prescription_id };
 }

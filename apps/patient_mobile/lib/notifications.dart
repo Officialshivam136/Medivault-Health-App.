@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'api.dart';
 import 'care.dart';
 import 'care_state.dart';
+import 'push.dart';
 
 class NotificationBell extends ConsumerWidget {
   const NotificationBell({super.key, required this.open});
@@ -164,10 +165,12 @@ class _CentreState extends ConsumerState<NotificationCentre> {
         ),
       ],
     ),
+    const PushSetting(),
     SwitchListTile(
+      key: const Key('reminder-preference'),
       contentPadding: EdgeInsets.zero,
       title: const Text('Visit and follow-up reminders'),
-      subtitle: const Text('Show reminders in this inbox'),
+      subtitle: const Text('Show scheduled reminders in your inbox and on enabled devices'),
       value: page.reminders,
       onChanged: busy
           ? null

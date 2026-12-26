@@ -279,6 +279,25 @@ class PatientApi {
       data: <String,dynamic>{}, options: _auth);
   }
 
+  Future<String?> pushProject() async {
+    final row = await _dio.get<Json>('/notifications/push', options: _auth);
+    return row.data!['project_id'] as String?;
+  }
+
+  Future<void> registerPush(String installation, String project, String platform, String fid) async {
+    await _dio.post<void>('/notifications/push/register', data: {
+      'installation': installation,
+      'platform': platform,
+      'project_id': project,
+      'fid': fid,
+    }, options: _auth);
+  }
+
+  Future<void> removePush(String installation) async {
+    await _dio.post<void>('/notifications/push/remove',
+        data: {'installation': installation}, options: _auth);
+  }
+
   Future<void> setReminders(bool enabled) async {
     await _dio.post<void>('/notifications/preferences',
       data: {'reminders_enabled': enabled}, options: _auth);

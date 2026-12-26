@@ -10,9 +10,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:medivault_patient/api.dart';
 import 'package:medivault_patient/main.dart';
+import 'package:medivault_patient/push.dart';
 import 'package:medivault_patient/records.dart';
 
 import 'care_flow.dart';
+import 'push_device.dart';
 
 class TestFiles extends PatientFiles {
   final image = base64Decode(
@@ -69,11 +71,17 @@ void patientFlow({bool headless = false}) {
       Options bearer(String token) =>
           Options(headers: {'Authorization': 'Bearer $token'});
       final files = TestFiles();
+      const testPush = bool.fromEnvironment('TEST_PUSH');
+      final device = TestPushDevice(phone);
+      addTearDown(device.dispose);
       const storage = FlutterSecureStorage();
       await storage.delete(key: 'medivault_patient_session');
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [filesProvider.overrideWithValue(files)],
+          overrides: [
+            filesProvider.overrideWithValue(files),
+            if (testPush) pushDeviceProvider.overrideWithValue(device),
+          ],
           child: const MediVault(),
         ),
       );
@@ -123,6 +131,10 @@ void patientFlow({bool headless = false}) {
         key: 'medivault_patient_session',
       ))!;
       final patient = bearer(patientToken);
+      addTearDown(() async {
+        // Also retire the test device if a UI assertion interrupts sign-out.
+        await dio.post('/auth/logout', options: patient, data: {});
+      });
       final doctor = bearer(
         (await dio.post(
               '/auth/login',
@@ -153,6 +165,37 @@ void patientFlow({bool headless = false}) {
               )).data['id']
               as String;
 
+      if (testPush) {
+        expect(
+          (await dio.get(
+            '/notifications/push',
+            options: patient,
+          )).data['project_id'],
+          'medivault-local-test',
+        );
+        await tap(find.byTooltip('Notifications'));
+        final setting = find.byKey(const Key('device-push'));
+        await tap(setting);
+        await until(
+          find.textContaining('Allow notifications in your device settings'),
+        );
+        device.permission = true;
+        await tap(setting);
+        await until(
+          find.byWidgetPredicate(
+            (w) =>
+                w is SwitchListTile &&
+                w.key == const Key('device-push') &&
+                w.value &&
+                w.onChanged != null,
+          ),
+        );
+        device.fid = '${device.fid}-rotated';
+        device.refreshes.add(device.fid);
+        await tester.pumpAndSettle();
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+      }
       final treatment = await request('Prescription follow-up', [
         'Consultation',
         'Prescription',
@@ -204,6 +247,7 @@ void patientFlow({bool headless = false}) {
       final secondary = await request('Secondary report review', [
         'Lab report',
       ], false);
+      if (testPush) await device.verifyBackend('delivered');
 
       await tap(find.byTooltip('Refresh wallet'));
       await tap(find.text('Prescriptions'));
@@ -226,7 +270,8 @@ void patientFlow({bool headless = false}) {
       await tap(find.text('Choose document'));
       await until(find.text('sample-report.png'));
       await tap(find.text('Save record'));
-      await tap(find.text('Synthetic mobile report'));
+      // The same title is still visible in the form while the file is scanned.
+      await tap(find.widgetWithText(ListTile, 'Synthetic mobile report'));
       await tap(find.text('Download document'));
       await until(find.text('Document saved'));
       expect(files.savedBytes, files.image);
@@ -249,6 +294,7 @@ void patientFlow({bool headless = false}) {
         'Sample frequency',
       );
       await tap(find.text('Save medication'));
+      await until(find.text('Mark as previous'));
       await until(find.text('Synthetic medication'));
       final [medication] =
           (await dio.get('/medications', options: patient)).data as List;
@@ -260,24 +306,40 @@ void patientFlow({bool headless = false}) {
             .single['active'],
         isFalse,
       );
-      await tap(find.byTooltip('Notifications'));
+      if (testPush) {
+        device.deliveries.add(null);
+        await tester.pumpAndSettle();
+        device.opens.add(null);
+        await until(find.text('Notifications'));
+      } else {
+        await tap(find.byTooltip('Notifications'));
+      }
       await tap(find.text('Open access').first);
       await until(find.text('Doctor access'));
+      Future<void> locateAction(Finder action) async {
+        final scroll = find.byType(Scrollable).first;
+        tester.state<ScrollableState>(scroll).position.jumpTo(0);
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(action, 140, scrollable: scroll);
+      }
+
       final target = find.byKey(ValueKey(grant));
       final approve = find.descendant(
         of: target,
         matching: find.text('Approve'),
       );
-      await until(approve);
+      await locateAction(approve);
       await tap(approve);
       await tap(find.text('Confirm approve'));
       final revoke = find.descendant(of: target, matching: find.text('Revoke'));
-      await until(revoke);
+      await locateAction(revoke);
       final scoped = await dio.get('/consents/$grant/records', options: doctor);
       expect((scoped.data as List).single['title'], 'Synthetic mobile report');
       await tap(revoke);
       await tap(find.text('Confirm revoke'));
-      await until(find.descendant(of: target, matching: find.text('Revoked')));
+      await locateAction(
+        find.descendant(of: target, matching: find.text('Revoked')),
+      );
       final denied = await dio.get(
         '/consents/$grant/records',
         options: doctor.copyWith(validateStatus: (_) => true),
@@ -289,17 +351,21 @@ void patientFlow({bool headless = false}) {
         of: secondaryCard,
         matching: find.text('Reject'),
       );
-      final scroll = find.byType(Scrollable);
-      tester.state<ScrollableState>(scroll).position.jumpTo(0);
-      await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(reject, 150, scrollable: scroll);
+      await locateAction(reject);
       await tap(reject);
       await tap(find.text('Confirm reject'));
-      await until(find.text('Denied'));
+      await locateAction(
+        find.descendant(of: secondaryCard, matching: find.text('Denied')),
+      );
 
       await tap(find.byTooltip('Sign out'));
       await until(find.byKey(const Key('login-phone')));
       expect(await storage.read(key: 'medivault_patient_session'), isNull);
+      if (testPush) {
+        expect(await storage.read(key: PushController.key), isNull);
+        expect(device.cleared, greaterThan(0));
+        await device.verifyBackend('removed');
+      }
       await tester.enterText(find.byKey(const Key('login-phone')), phone);
       await tester.enterText(find.byKey(const Key('login-password')), password);
       await tap(find.text('Sign in'));
@@ -308,6 +374,36 @@ void patientFlow({bool headless = false}) {
       await tap(find.text('Mark as current'));
       await until(find.text('Mark as previous'));
       expect(find.text('Synthetic medication'), findsOneWidget);
+      if (testPush) {
+        await tap(find.byTooltip('Notifications'));
+        final setting = find.byKey(const Key('device-push'));
+        await until(setting);
+        expect(tester.widget<SwitchListTile>(setting).value, isFalse);
+        await tap(setting);
+        await until(
+          find.byWidgetPredicate(
+            (w) =>
+                w is SwitchListTile &&
+                w.key == const Key('device-push') &&
+                w.value &&
+                w.onChanged != null,
+          ),
+        );
+        await tap(setting);
+        await until(
+          find.byWidgetPredicate(
+            (w) =>
+                w is SwitchListTile &&
+                w.key == const Key('device-push') &&
+                !w.value &&
+                w.onChanged != null,
+          ),
+        );
+        expect(await storage.read(key: PushController.key), isNull);
+        await device.verifyBackend('removed');
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+      }
       await tap(find.byTooltip('Sign out'));
       await until(find.byKey(const Key('login-phone')));
     },

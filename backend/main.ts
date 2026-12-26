@@ -90,7 +90,9 @@ import {
 } from "./appointments.js";
 import { inbox, markNotifications, notificationFilter, notificationId } from "./notifications.js";
 import { validateProductionConfig } from "./production-config.js";
+import { configuredProject, logoutSession, registerPush, removePush, startPush } from "./push.js";
 validateProductionConfig();
+const pushProject = configuredProject();
 await initializeStore();
 const db = await connect();
 if (process.env.NODE_ENV === "production" && !emailVerificationEnabled())
@@ -231,6 +233,7 @@ class Api {
       );
       if (!account.rowCount) throw new NotFoundException("Account unavailable");
       await c.query("delete from sessions where account=$1", [account.rows[0].id]);
+      await c.query("delete from push_devices where patient=$1", [account.rows[0].id]);
       await c.query("delete from email_verifications where email=$1", [b.email]);
       await c.query("commit");
       return { reset: true };
@@ -418,7 +421,7 @@ class Api {
     @Req() r: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    await db.query("delete from sessions where token=$1", [digest(token(r))]);
+    await logoutSession(db, digest(token(r)));
     res.clearCookie("mv_session", { path: "/" });
     return { authenticated: false };
   }
@@ -471,6 +474,23 @@ class Api {
 
   @Get("notifications") async notifications(@Req() r: Request) {
     return inbox(db, careRole(await actor(r)).id, notificationFilter.parse(r.query));
+  }
+
+  @Get("notifications/push") async pushConfig(@Req() r: Request) {
+    await actor(r, "patient");
+    return { project_id: pushProject ?? null };
+  }
+
+  @Post("notifications/push/register") async enablePush(@Req() r: Request, @Body() body: unknown) {
+    const patient = await actor(r, "patient");
+    if (!r.headers.authorization?.startsWith("Bearer ")) throw new ForbiddenException();
+    return registerPush(db, patient.id, digest(token(r)), body, pushProject);
+  }
+
+  @Post("notifications/push/remove") async disablePush(@Req() r: Request, @Body() body: unknown) {
+    const patient = await actor(r, "patient");
+    if (!r.headers.authorization?.startsWith("Bearer ")) throw new ForbiddenException();
+    return removePush(db, patient.id, body);
   }
 
   @Post("notifications/read-all") async readAll(@Req() r: Request) {
@@ -1349,3 +1369,4 @@ const bill = () =>
   runBilling(db).catch(() => console.error("Clinic billing job failed"));
 void bill();
 setInterval(bill, 60000).unref();
+startPush(db, pushProject);

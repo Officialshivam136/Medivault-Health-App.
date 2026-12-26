@@ -136,13 +136,33 @@ Future<void> exerciseCare(
     await tap(find.byTooltip('Notifications'));
     await until(find.text('Follow-up reminder'));
     await until(find.text('Appointment cancelled').first);
-    await tap(find.byType(Switch));
+    const reminders = Key('reminder-preference');
+    Future<void> toggleReminders(bool expected) async {
+      await tap(find.byKey(reminders));
+      // A completed animation does not imply that the inbox reload has arrived.
+      await until(
+        find.byWidgetPredicate(
+          (w) =>
+              w is SwitchListTile &&
+              w.key == reminders &&
+              w.value == expected &&
+              w.onChanged != null,
+        ),
+      );
+    }
+
+    await toggleReminders(false);
     expect((await alerts(patient)).reminders, isFalse);
     expect(find.text('Follow-up reminder'), findsNothing);
-    await tap(find.byType(Switch));
+    await toggleReminders(true);
     await until(find.text('Follow-up reminder'));
     await tap(find.text('Mark read').first);
     expect((await alerts(patient)).items.first.unread, isFalse);
+    tester
+        .state<ScrollableState>(find.byType(Scrollable).first)
+        .position
+        .jumpTo(0);
+    await tester.pumpAndSettle();
     await tap(find.text('Mark all read'));
     await tap(find.text('Unread (0)'));
     await until(find.text('You’re all caught up.'));

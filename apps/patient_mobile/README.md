@@ -31,7 +31,9 @@ Open **Appointments** in the Wallet tab. A verified doctor must publish times in
 
 Use **Add reminder** for a personal follow-up, or open a clinician's recommendation from a consultation or the bell. **Book follow-up** links the reminder to a visit. Cancelling that visit reopens the reminder. **Mark done** and **Dismiss** move open reminders into history.
 
-The bell opens **Notifications**. Filter unread messages, mark one or all as read, open the relevant screen, browse earlier messages or switch scheduled reminders off and on. Turning reminders off keeps appointment changes and other account alerts visible. The active app checks for new messages every 15 seconds and refreshes on resume. Delivery is in-app only. No push token or operating system reminder permission is needed.
+The bell opens **Notifications**. Filter unread messages, mark one or all as read, open the relevant screen, browse earlier messages or switch scheduled reminders off and on. Turning reminders off keeps appointment changes and other account alerts visible. The active app checks for new messages every 15 seconds and refreshes on resume.
+
+On Android and iOS, enable **Background notifications** in this screen and allow device notifications to get generic alerts while the app is closed. This switch requires a configured [Firebase project and backend sender](../../docs/PUSH.md). The inbox still works with push disabled. For local testing use `./test-live.ps1 -TestPush` with the loopback simulator described in that guide.
 
 ## Verify
 

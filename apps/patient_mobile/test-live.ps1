@@ -1,9 +1,10 @@
-param([switch]$NativeWindows)
+param([switch]$NativeWindows, [switch]$TestPush)
 $ErrorActionPreference = 'Stop'
 $mobile = $PSScriptRoot
 $backend = (Resolve-Path (Join-Path $mobile '../../backend')).Path
 if ($env:DATABASE_URL -or $env:NODE_ENV -eq 'production') { throw 'Only use the embedded development database.' }
-$verifiedEmail = (Invoke-RestMethod 'http://127.0.0.1:43189/api/v1/auth/email/config').required
+$origin = if ($TestPush) { 'http://127.0.0.1:43192' } else { 'http://127.0.0.1:43189' }
+$verifiedEmail = (Invoke-RestMethod "$origin/api/v1/auth/email/config").required
 $env:DOCTOR_NAME = 'Synthetic mobile test clinician'
 $env:DOCTOR_CLINIC = 'Synthetic mobile test clinic'
 $env:DOCTOR_REGISTRATION_NUMBER = 'MOBILE-TEST'
@@ -34,7 +35,10 @@ try {
 } finally { Pop-Location }
 Push-Location $mobile
 try {
-    $defines = @("--dart-define=API_ORIGIN=http://127.0.0.1:43189", "--dart-define=TEST_DOCTOR_PHONE=$env:DOCTOR_PHONE", "--dart-define=TEST_DOCTOR_PASSWORD=$env:DOCTOR_PASSWORD")
+    $defines = @("--dart-define=API_ORIGIN=$origin", "--dart-define=TEST_DOCTOR_PHONE=$env:DOCTOR_PHONE", "--dart-define=TEST_DOCTOR_PASSWORD=$env:DOCTOR_PASSWORD")
+    if ($TestPush) {
+        $defines += '--dart-define=TEST_PUSH=true', "--dart-define=TEST_BACKEND_PATH=$backend"
+    }
     if ($verifiedEmail) {
         $defines += "--dart-define=TEST_PATIENT_PHONE=$env:TEST_PATIENT_PHONE", "--dart-define=TEST_PATIENT_PASSWORD=$env:TEST_PATIENT_PASSWORD"
     }

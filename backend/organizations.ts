@@ -116,7 +116,8 @@ export async function requestGrant(
       ],
     );
     if (!q.rowCount) throw new NotFoundException("Patient unavailable");
-    await notify(c, q.rows[0].patient, "Access requested", "A verified clinician requested access to your records.", "Sharing");
+    await notify(c, q.rows[0].patient, "Access requested",
+      "A verified clinician requested access to your records.", "Sharing", undefined, q.rows[0].id);
     await c.query("commit");
     return { id: q.rows[0].id, status: q.rows[0].status };
   } catch (e) {

@@ -11,6 +11,7 @@ import 'booking.dart';
 import 'care.dart';
 import 'care_state.dart';
 import 'notifications.dart';
+import 'push.dart';
 import 'models.dart';
 import 'medications.dart';
 import 'records.dart';
@@ -384,11 +385,22 @@ class _WalletPageState extends ConsumerState<WalletPage> {
   bool signingOut = false;
   late final Timer poll;
   late final AppLifecycleListener lifecycle;
+  late final StreamSubscription<void> pushTaps;
 
   @override
   void initState() {
     super.initState();
-    lifecycle = AppLifecycleListener(onResume: () => refreshCare(ref));
+    pushTaps = ref.read(pushProvider.notifier).taps.stream.listen((_) {
+      if (!mounted || signingOut) return;
+      refreshCare(ref);
+      if (GoRouter.of(context).state.uri.path != '/notifications') {
+        unawaited(notifications());
+      }
+    });
+    lifecycle = AppLifecycleListener(onResume: () {
+      refreshCare(ref);
+      unawaited(ref.read(pushProvider.notifier).resume());
+    });
     poll = Timer.periodic(const Duration(seconds: 15), (timer) {
       if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed || signingOut) return;
       ref.invalidate(inboxProvider(latest));
@@ -400,6 +412,7 @@ class _WalletPageState extends ConsumerState<WalletPage> {
   @override
   void dispose() {
     lifecycle.dispose();
+    unawaited(pushTaps.cancel());
     poll.cancel();
     super.dispose();
   }
@@ -429,6 +442,7 @@ class _WalletPageState extends ConsumerState<WalletPage> {
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(pushProvider.notifier);
     final state = ref.watch(walletProvider);
     return Scaffold(
       appBar: AppBar(
@@ -453,7 +467,8 @@ class _WalletPageState extends ConsumerState<WalletPage> {
                 : () async {
                     setState(() => signingOut = true);
                     try {
-                      await ref.read(sessionProvider.notifier).logout();
+                      await ref.read(pushProvider.notifier).signOut();
+                      if (context.mounted) await ref.read(sessionProvider.notifier).logout();
                     } catch (e) {
                       if (context.mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(

@@ -232,3 +232,30 @@ CREATE TABLE IF NOT EXISTS notifications (
 );
 CREATE INDEX IF NOT EXISTS notification_feed ON notifications(recipient,available_at DESC,id DESC) WHERE retired_at IS NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS scheduled_alert ON notifications(recipient,reminder_for) WHERE retired_at IS NULL;
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS grant_id uuid REFERENCES grants;
+
+CREATE TABLE IF NOT EXISTS push_devices (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ patient uuid NOT NULL REFERENCES accounts,
+ installation text NOT NULL UNIQUE,
+ token text NOT NULL UNIQUE,
+ platform text NOT NULL CHECK(platform IN ('android','ios')),
+ project text NOT NULL,
+ session_digest text NOT NULL,
+ enrolled_at timestamptz NOT NULL DEFAULT now(),
+ refreshed_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS push_device_patient ON push_devices(patient);
+CREATE INDEX IF NOT EXISTS push_device_session ON push_devices(session_digest);
+CREATE TABLE IF NOT EXISTS push_deliveries (
+ notification bigint NOT NULL REFERENCES notifications ON DELETE CASCADE,
+ device uuid NOT NULL REFERENCES push_devices ON DELETE CASCADE,
+ attempts integer NOT NULL DEFAULT 1,
+ state text NOT NULL DEFAULT 'pending' CHECK(state IN ('pending','accepted','failed','simulated')),
+ next_attempt timestamptz NOT NULL,
+ last_error text,
+ finished_at timestamptz,
+ PRIMARY KEY(notification,device)
+);
+CREATE INDEX IF NOT EXISTS push_candidates ON notifications(available_at,recipient)
+ WHERE read_at IS NULL AND retired_at IS NULL;

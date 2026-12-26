@@ -70,10 +70,17 @@ These authenticated routes use the same v1 session as the wallet. Send ISO 8601 
 | `GET /notifications` | Patient or verified doctor, optional `unread=1` and `before` cursor | Returns up to 30 newest visible `items`, `next_cursor`, `unread_count` and `reminders_enabled`. Pass the previous page's cursor as `before`. |
 | `POST /notifications/{id}/read` or `POST /notifications/read-all` | Recipient, `{}` | Marks one or all currently visible messages read. |
 | `POST /notifications/preferences` | Patient, `{"reminders_enabled":false}` or `true` | Hides or restores scheduled reminders. Other account updates stay visible. |
+| `GET /notifications/push` | Patient | Returns `project_id` or `null` when device delivery is off. |
+| `POST /notifications/push/register` | Patient bearer session with `installation`, `fid`, `platform` and `project_id` | Binds this installation to the authenticated patient. Supply the latest Firebase Installation ID and either `android` or `ios`. Returns `registered: true`. |
+| `POST /notifications/push/remove` | Patient bearer session with `installation` | Unlinks only the caller's installation. Returns `registered: false`. |
 
 Booking shows the patient's name and Health ID to the assigned doctor for a separate consent request. The booking itself grants no record or treatment access. A slot and a patient can each have only one active booking at the same time.
 
-Notifications are stored with the event in PostgreSQL. The inbox returns them when due, including after a server restart. The web client refreshes the bell every 15 seconds while visible. A patient receives one advance reminder 24 hours before a visit, or one hour or ten minutes before a short-notice visit, whichever still lies in the future. Bookings within ten minutes receive only the confirmation. Reminders expire at the start of the visit. Booking, cancelling or rescheduling retires superseded reminders. Delivery is in-app only.
+Notifications are stored with the event in PostgreSQL. The inbox returns them when due, including after a server restart. The web client refreshes the bell every 15 seconds while visible. A patient receives one advance reminder 24 hours before a visit, or one hour or ten minutes before a short-notice visit, whichever still lies in the future. Bookings within ten minutes receive only the confirmation. Reminders expire at the start of the visit. Booking, cancelling or rescheduling retires superseded reminders.
+
+The Flutter client generates a random 32-byte installation key encoded as 64 lowercase hexadecimal characters and keeps it in secure storage. Register again on Firebase registration changes. The service derives the patient from the bearer session and never returns another device's identifier. A project mismatch returns 409. An unconfigured sender returns 503 on registration. Keep both identifiers out of log messages.
+
+Background delivery is opt-in per installation. The account reminder preference applies to scheduled alerts across all devices. Booking changes and pending doctor requests are independent of that preference. Pushes contain a generic update and an inbox action. They do not grant access, reveal medical data or mark the item read. See [push operations](PUSH.md).
 
 ## Complete a consultation
 

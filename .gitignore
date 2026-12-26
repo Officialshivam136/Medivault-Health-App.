@@ -15,3 +15,7 @@ backend/dist/
 *.p12
 *.jks
 *.keystore
+google-services.json
+GoogleService-Info.plist
+*firebase-adminsdk*.json
+firebase-service-account*.json

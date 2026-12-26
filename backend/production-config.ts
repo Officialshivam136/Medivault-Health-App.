@@ -1,5 +1,8 @@
+import { configuredProject } from "./push.js";
+
 export function validateProductionConfig(env: NodeJS.ProcessEnv = process.env) {
   if (env.NODE_ENV !== "production") return;
+  configuredProject(env);
   const required = [
     "DATABASE_URL",
     "GMAIL_SMTP_USER",

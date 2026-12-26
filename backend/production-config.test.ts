@@ -24,6 +24,8 @@ test("production rejects incomplete identity and database configuration", () => 
 });
 
 test("production rejects mock providers and partial credentials", () => {
+  assert.throws(() => validateProductionConfig({ ...valid, PUSH_PROVIDER: "local" }), /PUSH_PROVIDER/);
+  assert.throws(() => validateProductionConfig({ ...valid, PUSH_PROVIDER: "fcm" }), /FIREBASE_PROJECT_ID/);
   assert.throws(() => validateProductionConfig({ ...valid, PAYMENT_MODE: "mock" }), /Mock/);
   assert.throws(() => validateProductionConfig({ ...valid, IRP_MODE: "mock" }), /Mock/);
   assert.throws(() => validateProductionConfig({ ...valid, RAZORPAY_KEY_ID: "rzp_test_example" }), /Razorpay/);

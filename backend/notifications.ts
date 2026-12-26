@@ -13,11 +13,12 @@ export const notificationFilter = z.object({
 export async function notify(
   db: DB, recipient: string, kind: string, message: string, target: Target,
   reminder?: { id: string; at: Date; expires?: Date },
+  grantId?: string,
 ) {
   await db.query(
-    `insert into notifications(recipient,kind,message,target,reminder_for,available_at,expires_at)
-     values ($1,$2,$3,$4,$5,coalesce($6,now()),$7)`,
-    [recipient, kind, message, target, reminder?.id, reminder?.at, reminder?.expires],
+    `insert into notifications(recipient,kind,message,target,reminder_for,available_at,expires_at,grant_id)
+     values ($1,$2,$3,$4,$5,coalesce($6,now()),$7,$8)`,
+    [recipient, kind, message, target, reminder?.id, reminder?.at, reminder?.expires, grantId],
   );
 }
 

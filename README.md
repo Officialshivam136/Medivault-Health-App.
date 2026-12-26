@@ -91,7 +91,7 @@ The [mobile setup guide](apps/patient_mobile/README.md) covers Android emulator 
 3. Open the bell on either account to see the update. Booking shares the patient's name and Health ID with the doctor. Access to records still requires a separate request and patient approval.
 4. Add a personal reminder or choose a follow-up date when recording a consented consultation. The patient can book the follow-up, mark it done or dismiss it. The bell includes a reminder preference. In-app alerts appear on the web and in the [Flutter patient app](apps/patient_mobile/README.md#appointments-and-notifications).
 
-See the [operator guide](docs/OPERATIONS.md) for account provisioning, clinic administration, payment testing, and GST e-invoicing.
+See the [operator guide](docs/OPERATIONS.md) for account provisioning, clinic administration, payment testing, and GST e-invoicing. Optional [background notifications](docs/PUSH.md) connect the Flutter patient app to Firebase Cloud Messaging. The default local build uses the inbox until a project is configured.
 
 ## Repository layout
 

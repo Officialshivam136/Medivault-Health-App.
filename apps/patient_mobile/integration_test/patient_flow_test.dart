@@ -12,6 +12,8 @@ import 'package:medivault_patient/api.dart';
 import 'package:medivault_patient/main.dart';
 import 'package:medivault_patient/records.dart';
 
+import 'care_flow.dart';
+
 class TestFiles extends PatientFiles {
   final image = base64Decode(
     'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADklEQVQImWP4DwYMEAoAU7oL9W/sIDEAAAAASUVORK5CYII=',
@@ -37,7 +39,7 @@ void patientFlow({bool headless = false}) {
   const fixturePhone = String.fromEnvironment('TEST_DOCTOR_PHONE');
 
   testWidgets(
-    'patient registers, manages medications, and uses the live wallet and consent APIs',
+    'patient uses live wallet, appointments, follow-ups, alerts, medication and consent APIs',
     (tester) async {
       if (headless) FlutterSecureStorage.setMockInitialValues({});
       tester.testTextInput.register();
@@ -53,11 +55,16 @@ void patientFlow({bool headless = false}) {
       );
       addTearDown(() => dio.close(force: true));
       final random = Random.secure();
-      final phone = '81${List.generate(8, (_) => random.nextInt(10)).join()}';
-      final password = List.generate(
-        24,
-        (_) => random.nextInt(36).toRadixString(36),
-      ).join();
+      const existing = String.fromEnvironment('TEST_PATIENT_PHONE');
+      final phone = existing.isNotEmpty
+          ? existing
+          : '81${List.generate(8, (_) => random.nextInt(10)).join()}';
+      final password = existing.isNotEmpty
+          ? const String.fromEnvironment('TEST_PATIENT_PASSWORD')
+          : List.generate(
+              24,
+              (_) => random.nextInt(36).toRadixString(36),
+            ).join();
 
       Options bearer(String token) =>
           Options(headers: {'Authorization': 'Bearer $token'});
@@ -82,7 +89,7 @@ void patientFlow({bool headless = false}) {
 
       Future<void> tap(Finder finder) async {
         await until(finder);
-        await tester.ensureVisible(finder);
+        await Scrollable.ensureVisible(tester.element(finder), alignment: 0.5);
         await tester.pumpAndSettle(
           const Duration(milliseconds: 100),
           EnginePhase.sendSemanticsUpdate,
@@ -97,14 +104,20 @@ void patientFlow({bool headless = false}) {
       }
 
       await until(find.byKey(const Key('login-phone')));
-      await tap(find.text('Create a patient account'));
-      await tester.enterText(
-        find.byKey(const Key('register-name')),
-        'Synthetic mobile patient',
-      );
+      if (existing.isEmpty) {
+        await tap(find.text('Create a patient account'));
+        await tester.enterText(
+          find.byKey(const Key('register-name')),
+          'Synthetic mobile patient',
+        );
+        await tester.enterText(
+          find.widgetWithText(TextFormField, 'Email address'),
+          'mobile-$phone@example.invalid',
+        );
+      }
       await tester.enterText(find.byKey(const Key('login-phone')), phone);
       await tester.enterText(find.byKey(const Key('login-password')), password);
-      await tap(find.text('Create account'));
+      await tap(find.text(existing.isEmpty ? 'Create account' : 'Sign in'));
       await until(find.text('Synthetic mobile patient'));
       final patientToken = (await storage.read(
         key: 'medivault_patient_session',
@@ -166,6 +179,11 @@ void patientFlow({bool headless = false}) {
           'diagnosis': 'Sample finding',
           'notes': 'Sample note',
           'observations': '',
+          'follow_up_date': DateTime.now()
+              .toUtc()
+              .add(const Duration(days: 5))
+              .toIso8601String()
+              .substring(0, 10),
           'items': [
             {
               'medicine': 'Synthetic medicine',
@@ -179,6 +197,7 @@ void patientFlow({bool headless = false}) {
           ],
         },
       );
+      await exerciseCare(tester, dio, doctor, patient, tap, until);
       final grant = await request('Mobile report review', [
         'Lab report',
       ], false);
@@ -241,7 +260,9 @@ void patientFlow({bool headless = false}) {
             .single['active'],
         isFalse,
       );
-      await tap(find.text('Access'));
+      await tap(find.byTooltip('Notifications'));
+      await tap(find.text('Open access').first);
+      await until(find.text('Doctor access'));
       final target = find.byKey(ValueKey(grant));
       final approve = find.descendant(
         of: target,

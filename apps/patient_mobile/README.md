@@ -17,7 +17,21 @@ The default debug origin is http://127.0.0.1:43189 for Windows and the iOS simul
 
 Supply the origin without /api/v1. Release builds require HTTPS. Android cleartext is allowed by the debug manifest. Use HTTPS for testing on iOS when ATS rejects the local origin. iOS setup requires macOS, Xcode and developer signing.
 
+For a USB-connected Android phone with debugging enabled, the following commands build and install the local debug app. Keep the API running and the phone connected while testing. Repeat the port forwarding command after reconnecting.
+
+    flutter build apk --debug --dart-define=API_ORIGIN=http://127.0.0.1:43189
+    adb reverse tcp:43189 tcp:43189
+    adb install -r build/app/outputs/flutter-apk/app-debug.apk
+
 Choose Create a patient account to register directly in the app, or sign in with an existing MediVault account. Forgot password uses a code sent to the verified account email when email delivery is configured. Use Medicines to add an entry and move it between Current and Previous. Open Profile to update birth date, blood group, allergies, and conditions or review access history. Prescription documents remain in Prescriptions. Bearer credentials remain in platform secure storage. The app fetches records from the API and does not maintain an offline medical record cache. Files explicitly downloaded by the patient go to the location they select.
+
+## Appointments and notifications
+
+Open **Appointments** in the Wallet tab. A verified doctor must publish times in the web workspace before patients can book. Choose a practice, date and time and review the details before confirming. Visits last 30 minutes. Times use IST even when the device uses another time zone. Rescheduling keeps the same clinician and practice. Cancelling makes the slot available again.
+
+Use **Add reminder** for a personal follow-up, or open a clinician's recommendation from a consultation or the bell. **Book follow-up** links the reminder to a visit. Cancelling that visit reopens the reminder. **Mark done** and **Dismiss** move open reminders into history.
+
+The bell opens **Notifications**. Filter unread messages, mark one or all as read, open the relevant screen, browse earlier messages or switch scheduled reminders off and on. Turning reminders off keeps appointment changes and other account alerts visible. The active app checks for new messages every 15 seconds and refreshes on resume. Delivery is in-app only. No push token or operating system reminder permission is needed.
 
 ## Verify
 
@@ -25,6 +39,8 @@ Choose Create a patient account to register directly in the app, or sign in with
     flutter test
     flutter build apk --debug
 
-With the local database and API running, execute ./test-live.ps1 from this folder on Windows. It provisions a synthetic verified clinician and runs the Flutter integration test against the real API. The default runner substitutes platform secure storage. Use ./test-live.ps1 -NativeWindows to run the same flow in the Windows shell with real secure storage. That build requires the Microsoft C++ ATL component for the installed MSVC toolset. Both variants substitute the operating system file picker adapter, so the selected synthetic image and the returned file bytes can be compared without automating a system file dialog. Use a local development database. The test creates synthetic accounts and records.
+With the local API on port 43189 and embedded PostgreSQL running, execute `./test-live.ps1` from this folder on Windows. It creates a synthetic verified clinician and runs the Flutter integration test against the real API. With Gmail verification enabled the fixture provisions a synthetic patient directly in the local test database and signs in through the app. With email disabled the test registers through the app. It also publishes availability, checks bookings from both accounts, exercises consultation and personal reminders, waits for a scheduled alert, checks read state and preferences, and withdraws its remaining slots.
+
+The default runner substitutes platform secure storage. Use `./test-live.ps1 -NativeWindows` to run the same flow in the Windows shell with real secure storage. That build requires the Microsoft C++ ATL component for the installed MSVC toolset. Both variants substitute the operating system file picker adapter so the selected synthetic image and returned bytes can be compared. The test creates synthetic accounts and records.
 
 

@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import 'care.dart';
 import 'models.dart';
 
 const apiOrigin = String.fromEnvironment('API_ORIGIN');
@@ -233,6 +234,54 @@ class PatientApi {
       values[1].data!.map((r) => AccessRequest.fromJson(r as Json)).toList(),
       values[2].data!.map((r) => Medication.fromJson(r as Json)).toList(),
     );
+  }
+
+  Future<Schedule> schedule({bool summary = false}) async {
+    final response = await _dio.get<Json>('/appointments',
+      queryParameters: {if (summary) 'summary': '1'}, options: _auth);
+    return Schedule.fromJson(response.data!);
+  }
+
+  Future<void> bookVisit(Slot slot, {Visit? replacing, FollowUp? followUp}) async {
+    assert(replacing == null || followUp == null);
+    await _dio.post<void>(
+      replacing == null ? '/appointments'
+        : '/appointments/${Uri.encodeComponent(replacing.id)}/reschedule',
+      data: {'slot_id': slot.id, if (followUp != null) 'follow_up_id': followUp.id},
+      options: _auth,
+    );
+  }
+
+  Future<void> cancelVisit(Visit visit) async {
+    await _dio.post<void>('/appointments/${Uri.encodeComponent(visit.id)}/cancel',
+      data: <String,dynamic>{}, options: _auth);
+  }
+
+  Future<void> addFollowUp(DateTime due) async {
+    await _dio.post<void>('/follow-ups',
+      data: {'due_at': due.toUtc().toIso8601String()}, options: _auth);
+  }
+
+  Future<void> closeFollowUp(FollowUp item, {required bool done}) async {
+    await _dio.post<void>('/follow-ups/${Uri.encodeComponent(item.id)}/status',
+      data: {'status': done ? 'Done' : 'Dismissed'}, options: _auth);
+  }
+
+  Future<Inbox> notifications({bool unread = false, String? before}) async {
+    final response = await _dio.get<Json>('/notifications',
+      queryParameters: {if (unread) 'unread': '1', 'before': ?before}, options: _auth);
+    return Inbox.fromJson(response.data!);
+  }
+
+  Future<void> markRead({String? id}) async {
+    await _dio.post<void>(id == null ? '/notifications/read-all'
+      : '/notifications/${Uri.encodeComponent(id)}/read',
+      data: <String,dynamic>{}, options: _auth);
+  }
+
+  Future<void> setReminders(bool enabled) async {
+    await _dio.post<void>('/notifications/preferences',
+      data: {'reminders_enabled': enabled}, options: _auth);
   }
 
   Future<void> addMedication({

@@ -14,7 +14,7 @@ A patient health wallet and clinician workspace with patient-controlled record s
 | --- | --- |
 | **Patients** | Create a health wallet, recover access through verified email, upload and download medical records, track current and previous medications, record allergies and conditions, and approve, deny, or revoke clinician access. Review data access history and clinician-authored prescriptions. |
 | **Clinicians** | Apply for verification, request scoped access, and record or correct consultations and prescriptions with explicit treatment permission. Patients can review the full correction history. |
-| **Appointments on the web** | Verified clinicians publish availability. Patients book, reschedule, cancel and track follow-ups. The notification centre shows visit changes, reminders, access updates and new or corrected records. |
+| **Appointments** | Verified clinicians publish availability on the web. Patients can book, reschedule, cancel and track follow-ups on the web or in Flutter. The notification centre shows visit changes, reminders, access updates and new or corrected records. |
 | **Administrators** | Review clinician applications, manage clinics and memberships, and create, assign, renew, or cancel subscription plans. |
 | **Clinic billing** | Review invoices, delegate billing access, and exercise hosted payments, autopay, refunds, and GST document workflows in test mode. |
 
@@ -89,7 +89,7 @@ The [mobile setup guide](apps/patient_mobile/README.md) covers Android emulator 
 1. As a verified clinician, open **Appointments** and publish one or more 30-minute slots for your practice or clinic. The calendar uses India Standard Time.
 2. As a patient, select **Book a visit** on Overview. Choose the doctor, clinic, date and time, then confirm. Use **Appointments** (**Visits** on smaller screens) to reschedule or cancel.
 3. Open the bell on either account to see the update. Booking shares the patient's name and Health ID with the doctor. Access to records still requires a separate request and patient approval.
-4. Add a personal reminder or choose a follow-up date when recording a consented consultation. The patient can book the follow-up, mark it done or dismiss it. The bell includes a reminder preference. Alerts are delivered in the web app only.
+4. Add a personal reminder or choose a follow-up date when recording a consented consultation. The patient can book the follow-up, mark it done or dismiss it. The bell includes a reminder preference. In-app alerts appear on the web and in the [Flutter patient app](apps/patient_mobile/README.md#appointments-and-notifications).
 
 See the [operator guide](docs/OPERATIONS.md) for account provisioning, clinic administration, payment testing, and GST e-invoicing.
 

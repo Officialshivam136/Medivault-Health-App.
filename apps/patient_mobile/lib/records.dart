@@ -304,6 +304,7 @@ class _RecordPageState extends ConsumerState<RecordPage> {
                     'registration_number': 'Clinician registration',
                     'diagnosis': 'Diagnosis',
                     'observations': 'Observations',
+                    'follow_up_date': 'Follow-up recommended',
                   }.entries)
                     if (clinical[field.key] is String &&
                         (clinical[field.key] as String).isNotEmpty)
@@ -311,6 +312,12 @@ class _RecordPageState extends ConsumerState<RecordPage> {
                         padding: const EdgeInsets.only(bottom: 6),
                         child: Text('${field.value} · ${clinical[field.key]}'),
                       ),
+                  if (clinical['follow_up_date'] != null)
+                    TextButton.icon(
+                      onPressed: () => context.push('/appointments'),
+                      icon: const Icon(Icons.calendar_month_outlined),
+                      label: const Text('View follow-ups'),
+                    ),
                   for (final item in items)
                     Card(
                       child: Padding(

@@ -1,9 +1,16 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'api.dart';
+import 'appointments.dart';
+import 'booking.dart';
+import 'care.dart';
+import 'care_state.dart';
+import 'notifications.dart';
 import 'models.dart';
 import 'medications.dart';
 import 'records.dart';
@@ -30,6 +37,20 @@ final routerProvider = Provider<GoRouter>((ref) {
         routes: [
           GoRoute(path: 'report', builder: (_, _) => const UploadPage()),
           GoRoute(path: 'profile', builder: (_, _) => const ProfilePage()),
+          GoRoute(path: 'notifications', builder: (_, _) => const NotificationCentre()),
+          GoRoute(
+            path: 'appointments',
+            builder: (_, _) => const AppointmentsPage(),
+            routes: [
+              GoRoute(path: 'book', builder: (_, state) {
+                final intent = state.extra;
+                return BookingPage(
+                  visit: intent is Visit ? intent : null,
+                  followUp: intent is FollowUp ? intent : null,
+                );
+              }),
+            ],
+          ),
           GoRoute(
             path: 'record',
             builder: (_, state) {
@@ -361,8 +382,44 @@ class WalletPage extends ConsumerStatefulWidget {
 class _WalletPageState extends ConsumerState<WalletPage> {
   int tab = 0;
   bool signingOut = false;
+  late final Timer poll;
+  late final AppLifecycleListener lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    lifecycle = AppLifecycleListener(onResume: () => refreshCare(ref));
+    poll = Timer.periodic(const Duration(seconds: 15), (timer) {
+      if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed || signingOut) return;
+      ref.invalidate(inboxProvider(latest));
+      ref.invalidate(inboxProvider((unread: true, before: null)));
+      if (timer.tick.isEven) ref.invalidate(scheduleProvider);
+    });
+  }
+
+  @override
+  void dispose() {
+    lifecycle.dispose();
+    poll.cancel();
+    super.dispose();
+  }
+
+  Future<void> notifications() async {
+    ref.invalidate(inboxProvider);
+    final target = await context.push<Destination>('/notifications');
+    if (!mounted || target == null) return;
+    if (target == Destination.appointments) {
+      ref.invalidate(scheduleProvider);
+      context.push('/appointments');
+    } else {
+      setState(() => tab = target == Destination.access ? 3 : 0);
+      await refresh();
+    }
+  }
+
   Future<void> refresh() async {
     try {
+      refreshCare(ref);
       ref.invalidate(walletProvider);
       await ref.read(walletProvider.future);
     } catch (_) {
@@ -375,8 +432,10 @@ class _WalletPageState extends ConsumerState<WalletPage> {
     final state = ref.watch(walletProvider);
     return Scaffold(
       appBar: AppBar(
-        title: const Text('MediVault'),
+        titleSpacing: 12,
+        title: const FittedBox(fit: BoxFit.scaleDown, child: Text('MediVault')),
         actions: [
+          NotificationBell(open: notifications),
           IconButton(
             onPressed: () => context.push('/profile'),
             tooltip: 'Profile and access history',
@@ -468,7 +527,10 @@ class _WalletPageState extends ConsumerState<WalletPage> {
                   physics: const AlwaysScrollableScrollPhysics(),
                   padding: const EdgeInsets.fromLTRB(16, 10, 16, 100),
                   children: [
-                    if (tab == 0) _PatientCard(patient: widget.patient),
+                    if (tab == 0) ...[
+                      _PatientCard(patient: widget.patient),
+                      const VisitsCard(),
+                    ],
                     Padding(
                       padding: const EdgeInsets.only(top: 8, bottom: 14),
                       child: Text(

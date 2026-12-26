@@ -2,9 +2,9 @@
 
 MediVault lets patients keep their health records in one place, choose what a doctor can see, and book care from the web or their phone. Verified clinicians can manage appointments and issue structured prescriptions. Administrators manage clinician verification, clinics, and subscription billing.
 
-**[Open the patient demo](https://medivault-preview.pages.dev/demo/)** · [Quick start](#quick-start) · [Try the workflow](#try-the-workflow) · [Flutter setup](apps/patient_mobile/README.md) · [API reference](docs/API.md) · [Deployment status](#deployment-status)
+**[Open the patient demo](https://medivault-preview.pages.dev/demo/)** · [Quick start](#quick-start) · [Try the workflow](#try-the-workflow) · [Patient tools](#more-patient-tools) · [Flutter apps](#3-run-the-flutter-apps) · [API reference](docs/API.md) · [Verify locally](#verify-locally) · [Deployment status](#deployment-status)
 
-The public preview uses sample data. To try sign-in, shared appointments, or the notification centre, run the Next.js web app and NestJS API locally. The Flutter patient app uses the same API and PostgreSQL database. Use synthetic patient information and files for all demos and tests.
+The public preview uses sample data. For sign-in, shared appointments, and the notification centre, run the Next.js web app and NestJS API locally. The web app and both Flutter apps share one PostgreSQL database through the API. Use synthetic patient information and files for all demos and tests.
 
 ![MediVault patient demo showing health ID, recent records, medication, and access requests](docs/images/patient-wallet.webp)
 
@@ -18,7 +18,7 @@ The public preview uses sample data. To try sign-in, shared appointments, or the
 | **Report highlights** | Select key passages from searchable PDFs, English report images, and record notes on the API server. Compare the excerpts against the original. |
 | **Clinicians** | Apply for verification, request access, and record consultations and prescriptions with treatment permission. The original clinician can submit corrections. Patients can compare versions on the web and in Flutter. |
 | **Appointments** | Publish half-hour slots as a verified clinician. Patients can book, reschedule, cancel, and track follow-ups on the web or in Flutter. |
-| **Notifications** | Filter unread updates, open the related record or appointment, and manage reminders. The Flutter app supports optional [background alerts](#background-notifications) for appointments, follow-ups, and doctor access requests. |
+| **Notifications** | Filter unread updates and open the related screen. The Flutter patient app supports optional [background alerts](#background-notifications) for appointments, follow-ups, medicine reminders, and doctor access requests. |
 | **Administrators** | Review clinician applications, manage clinics and memberships, and create, assign, renew, or cancel subscription plans. |
 | **Clinic billing** | Review invoices, delegate billing access, and exercise hosted payments, autopay, refunds, and GST document workflows in test mode. |
 
@@ -31,6 +31,13 @@ Uploaded reports, prescriptions, and clinician credentials are encrypted before 
 | Patient consent | Clinician records |
 | --- | --- |
 | ![Patient reviews the requested categories, purpose, and expiry](docs/images/patient-consent.webp) | ![Clinician demo displays records covered by an approved grant](docs/images/clinician-view.webp) |
+
+<details>
+<summary>Family profiles and dependent journals</summary>
+
+![Family workspace with a dependent profile form and a separate adult account option](docs/images/family-profiles.png)
+
+</details>
 
 <details>
 <summary>Flutter patient wallet</summary>
@@ -75,20 +82,24 @@ Open the [API health check](http://localhost:3000/api/v1/health) through the web
 
 The embedded database listens on port `55432`. Set `DATABASE_URL` to use a separate development database. Preserve `backend/.local/` across restarts. It contains local database files, encrypted uploads, and the key needed to read them. Keep this directory and provider credentials out of Git.
 
-### 3. Run the Flutter client
+### 3. Run the Flutter apps
 
-Start the API first, then select a Flutter target.
+Keep the API running. Both clients live in the same Flutter project.
 
 ```bash
 cd apps/patient_mobile
 flutter pub get
 flutter devices
-flutter run
 ```
 
-The [mobile setup guide](apps/patient_mobile/README.md) covers Android emulator routing, USB forwarding, HTTPS configuration, and building the APK. The patient app also provides profile, allergy, condition, and access-history screens against the same API.
+Choose an app and run its command from `apps/patient_mobile`.
 
-For the clinician app, run `flutter run -t lib/doctor.dart` in the same directory. Android uses a separate application ID, so both apps can be installed together. Complete verification on the web before signing in. See [doctor app](apps/patient_mobile/README.md#doctor-app).
+| App | Run command | First sign-in |
+| --- | --- | --- |
+| [Patient wallet](apps/patient_mobile/lib/main.dart) | `flutter run -t lib/main.dart` | Register a patient or sign in with an existing patient account. |
+| [MediVault Doctor](apps/patient_mobile/lib/doctor.dart) | `flutter run -t lib/doctor.dart` | Complete [clinician verification](docs/OPERATIONS.md#doctor-onboarding-and-admin-review) on the web. Sign in with the approved account. |
+
+Both Android apps can be installed on one device. The [mobile setup guide](apps/patient_mobile/README.md#run-locally) covers emulator routing, USB forwarding, and HTTPS. The [doctor app](apps/patient_mobile/README.md#doctor-app) supports single-item prescriptions. Use the web workspace for multi-item prescriptions, corrections, and clinic administration.
 
 ## Try the workflow
 
@@ -98,8 +109,9 @@ For the clinician app, run `flutter run -t lib/doctor.dart` in the same director
 
 1. Register a patient on the [local sign-in page](http://localhost:3000), upload a sample report, and copy the MediVault Health ID.
 2. [Provision an administrator](docs/OPERATIONS.md#doctor-onboarding-and-admin-review). Submit a [clinician application](http://localhost:3000/apply) and review it from the administrator account.
-3. As the approved clinician, request access using the Health ID. Include treatment permission if you plan to record a consultation. Review the request as the patient and approve it.
-4. Record a consultation and issue a prescription. Open the prescription in the patient wallet. To check the audit trail, [submit a correction](docs/OPERATIONS.md#correcting-a-clinical-record) and open **Version history** as the patient.
+3. In the doctor app, open **Access → Request access** and enter the patient's Health ID. Select **Consultation**, **Prescription**, and **Request treatment permission**. Use a date range that includes the visit.
+4. As the patient, review and approve the request. Refresh the doctor app and select **Open authorized records**, **Record consultation**, then **Include prescription**.
+5. Issue the prescription and open it in the patient's **Prescriptions** tab. To check version history, [submit a correction on the web](docs/OPERATIONS.md#correcting-a-clinical-record). Finally, revoke the grant as the patient and refresh the doctor app to verify access has ended.
 
 **To try a visit**, use two signed-in browser profiles on [localhost](http://localhost:3000).
 
@@ -110,8 +122,10 @@ For the clinician app, run `flutter run -t lib/doctor.dart` in the same director
 
 ## More patient tools
 
+See the [patient API routes](docs/API.md#family-medicines-and-emergency-access) for request fields, response details, and access rules.
+
 - Open **Family** on the web overview or **Family & emergency** in Flutter. A dependent journal contains separate dated entries for visits, medicines, and reports. An adult must approve a request before you can see their record titles, dates, categories, and current medication details. Files and clinical notes stay private.
-- Open **Emergency QR** to select a contact or profile fields. Save the code when it appears. The default link opens on the development computer. For cross-device scans, set the backend's `PUBLIC_WEB_ORIGIN` to the HTTPS website serving the same API. The patient can revoke or replace the card at any time.
+- Open **Emergency QR** to select a contact or profile fields. Save the code when it appears. The card contains a snapshot, so replace it after profile changes. Anyone with the code can view those details until expiry, replacement, or revocation. The default link opens on the development computer. For [cross-device scans](docs/OPERATIONS.md#emergency-cards), set the backend's `PUBLIC_WEB_ORIGIN` to the HTTPS website serving the same API.
 - In **Medications**, add up to six daily reminder times in IST to a current medicine. Moving it to previous clears the schedule. Alerts expire after one hour. Check the reminder preference in the bell.
 - Search by doctor, specialty, clinic, or city when booking. Results cover verified doctors with available times. Individual practices may have no city or specialty on file.
 - In **Records**, expand a lab report, imaging report, or discharge summary and select **Summarize report**. Local OCR and extractive ranking return source passages. Check the full report with a clinician. Image-only PDFs need a searchable copy, an image upload, or a record note.
@@ -132,7 +146,7 @@ The web and Flutter inboxes work without Firebase. On a configured Android or iO
 | Path | Purpose |
 | --- | --- |
 | [`apps/patient_web`](apps/patient_web) | Next.js patient, clinician, and administrator workspaces |
-| [`apps/patient_mobile`](apps/patient_mobile) | Flutter patient wallet |
+| [`apps/patient_mobile`](apps/patient_mobile) | Flutter patient and doctor apps with a shared API client |
 | [`backend`](backend) | NestJS REST API and PostgreSQL schema |
 | [`packages/health-domain`](packages/health-domain) | Shared domain types, JSON schema, and demo fixtures |
 | [`tests`](tests) | Playwright browser and API scenarios |
@@ -165,7 +179,11 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-With both servers running on the default local ports, run `npx playwright test tests/appointments.spec.ts --workers=1` for the booking, follow-up and inbox workflow. It uses embedded development PostgreSQL, creates synthetic accounts and a clinic, and withdraws the test doctor's remaining slots on exit.
+For a focused browser run, use the default local ports and embedded PostgreSQL. These tests cover doctor search, booking, follow-ups, the inbox, family permissions, medicine reminders, emergency card revocation, and report extraction.
+
+```bash
+npx playwright test tests/appointments.spec.ts tests/patient-tools.spec.ts --workers=1
+```
 
 The suite provisions synthetic accounts, so use a development database. Provider simulations are opt-in and documented in the [operator guide](docs/OPERATIONS.md).
 
@@ -175,10 +193,25 @@ For Flutter, run these checks from the repository root after installing mobile d
 cd apps/patient_mobile
 flutter analyze
 flutter test
-flutter build apk --debug
 ```
 
-On Windows, run `./test-live.ps1` from that directory for the [API-backed patient workflow](apps/patient_mobile/README.md#verify). With the [local push simulator](docs/PUSH.md#local-check-without-cloud-credentials) running, use `./test-live.ps1 -TestPush` to check all three alert types. The test uses real API sessions and PostgreSQL with a simulated phone.
+The live Flutter tests run separately from `flutter test`. On Windows, keep the API running with embedded PostgreSQL and run the following commands in PowerShell from `apps/patient_mobile`. The scripts create synthetic accounts and use real API sessions.
+
+| Command | What it checks |
+| --- | --- |
+| `./test-live.ps1` | Patient sign-in, wallet, visits, follow-ups, medications, and consent |
+| `./test-live.ps1 -PatientTools` | Language switching, dependent journal, emergency QR creation and revocation, report highlights, and daily medicine reminders |
+| `./test-live.ps1 -DoctorApp` | Doctor sign-in, patient approval, consultation, prescription delivery, and revocation |
+| `./test-live.ps1 -TestPush` | Simulated alert delivery and device registration. Start the [second local API](docs/PUSH.md#local-check-without-cloud-credentials) first. |
+
+To build both Android debug APKs in PowerShell, save the first build before Flutter reuses its output path. These commands target the Android emulator. For a physical phone, use the [USB setup](apps/patient_mobile/README.md#run-locally) and pass the same `API_ORIGIN` to both builds.
+
+```powershell
+flutter build apk --debug -t lib/main.dart
+Copy-Item build/app/outputs/flutter-apk/app-debug.apk build/medivault-patient-debug.apk
+flutter build apk --debug -t lib/doctor.dart
+Copy-Item build/app/outputs/flutter-apk/app-debug.apk build/medivault-doctor-debug.apk
+```
 
 ## Deployment status
 

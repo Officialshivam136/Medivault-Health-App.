@@ -1,22 +1,27 @@
 # MediVault
 
-A patient health wallet and clinician workspace with patient-controlled record sharing, structured prescriptions, and clinic subscription billing. The repository includes a Next.js web app, a Flutter patient app, and a NestJS API backed by PostgreSQL.
+MediVault lets patients keep their health records in one place, choose what a doctor can see, and book care from the web or their phone. Verified clinicians can manage appointments and issue structured prescriptions. Administrators manage clinician verification, clinics, and subscription billing.
 
-[Quick start](#quick-start) · [Try the workflow](#try-the-workflow) · [Flutter setup](apps/patient_mobile/README.md) · [API reference](docs/API.md) · [MVP status](docs/MVP_STATUS.md) · [Operator guide](docs/OPERATIONS.md)
+**[Open the patient demo](https://medivault-preview.pages.dev/demo/)** · [Quick start](#quick-start) · [Try the workflow](#try-the-workflow) · [Flutter setup](apps/patient_mobile/README.md) · [API reference](docs/API.md) · [Deployment status](#deployment-status)
+
+The public preview uses sample data. To try sign-in, shared appointments, or the notification centre, run the Next.js web app and NestJS API locally. The Flutter patient app uses the same API and PostgreSQL database. Use synthetic patient information and files for all demos and tests.
 
 ![MediVault patient demo showing health ID, recent records, medication, and access requests](docs/images/patient-wallet.webp)
-
-*Screenshots use synthetic data. The web showcase is available locally at [/demo](http://localhost:3000/demo).*
 
 ## What you can do
 
 | Workspace | Features |
 | --- | --- |
-| **Patients** | Create a health wallet, recover access through verified email, upload and download medical records, track current and previous medications, record allergies and conditions, and approve, deny, or revoke clinician access. Review data access history and clinician-authored prescriptions. |
-| **Clinicians** | Apply for verification, request scoped access, and record or correct consultations and prescriptions with explicit treatment permission. Patients can review the full correction history. |
-| **Appointments** | Verified clinicians publish availability on the web. Patients can book, reschedule, cancel and track follow-ups on the web or in Flutter. The notification centre shows visit changes, reminders, access updates and new or corrected records. |
+| **Patient wallet** | Upload reports and prescriptions, search and filter records on the web, and track medications, allergies, and conditions. Review access history and approve, deny, or revoke requests. |
+| **Clinicians** | Apply for verification, request access, and record consultations and prescriptions with treatment permission. The original clinician can submit corrections. Patients can compare versions on the web and in Flutter. |
+| **Appointments** | Publish half-hour slots as a verified clinician. Patients can book, reschedule, cancel, and track follow-ups on the web or in Flutter. |
+| **Notifications** | Filter unread updates, open the related record or appointment, and manage reminders. The Flutter app supports optional [background alerts](#background-notifications) for appointments, follow-ups, and doctor access requests. |
 | **Administrators** | Review clinician applications, manage clinics and memberships, and create, assign, renew, or cancel subscription plans. |
 | **Clinic billing** | Review invoices, delegate billing access, and exercise hosted payments, autopay, refunds, and GST document workflows in test mode. |
+
+**Booking a visit does not grant access to medical records.** Patients review the requested categories, date range, and expiry before approving or denying access. Recording a consultation or issuing a prescription requires treatment permission.
+
+Uploaded reports, prescriptions, and clinician credentials are encrypted before storage. The API checks authorization on download. See [private documents](docs/OPERATIONS.md#private-documents) for scanning, key management, migration, and recovery.
 
 ## Preview
 
@@ -33,7 +38,7 @@ A patient health wallet and clinician workspace with patient-controlled record s
 
 ## Quick start
 
-**Prerequisites** · Git, Node.js 22+ and npm. For the mobile client, install Flutter and the SDK for your target device. The local API can launch embedded PostgreSQL, or it can connect to an existing development database.
+Install Git, Node.js 22+, and npm. For mobile development, use a Flutter SDK that includes Dart 3.14 or later in the 3.x series and the SDK for your target device. The local API can launch embedded PostgreSQL or connect to an existing development database.
 
 ### 1. Clone and install
 
@@ -63,7 +68,9 @@ npm run dev
 | [localhost:3000/clinic](http://localhost:3000/clinic) | Browser-local clinician demo |
 | [localhost:3000/apply](http://localhost:3000/apply) | Clinician application |
 
-The API listens on `http://127.0.0.1:43189` by default and uses the `/api/v1` base path. The local database persists under `backend/.local` on port `55432`. Set `DATABASE_URL` for a separate PostgreSQL database or `API_ORIGIN` on the web server if the API uses a different address. Keep secrets in the backend environment.
+Open the [API health check](http://localhost:3000/api/v1/health) through the web app. A working connection returns `{"status":"ok"}`. The API listens at `http://127.0.0.1:43189/api/v1` by default. Set `API_ORIGIN` on the web server if the API uses a different address.
+
+The embedded database listens on port `55432`. Set `DATABASE_URL` to use a separate development database. Preserve `backend/.local/` across restarts. It contains local database files, encrypted uploads, and the key needed to read them. Keep this directory and provider credentials out of Git.
 
 ### 3. Run the Flutter client
 
@@ -82,7 +89,12 @@ The [mobile setup guide](apps/patient_mobile/README.md) covers Android emulator 
 
 **For a quick preview**, open the [sample wallet](http://localhost:3000/demo), review a request in **Sharing**, and approve it. Open the [clinician demo](http://localhost:3000/clinic) in the same browser profile and view the authorized records. Revoke the grant from the wallet to see the clinician view update. This preview uses browser storage and synthetic data.
 
-**For the API-backed workflow**, register a patient on the [local sign-in page](http://localhost:3000) and copy the Health ID. Provision an administrator and submit a clinician application from a separate browser profile. After the application is approved, the clinician requests access using the patient's Health ID. The patient approves the requested categories and, when requested, treatment permission. The clinician can then record a consultation and issue a prescription that appears in the patient wallet.
+**For the API-backed workflow**, use separate browser profiles for each role.
+
+1. Register a patient on the [local sign-in page](http://localhost:3000), upload a sample report, and copy the MediVault Health ID.
+2. [Provision an administrator](docs/OPERATIONS.md#doctor-onboarding-and-admin-review). Submit a [clinician application](http://localhost:3000/apply) and review it from the administrator account.
+3. As the approved clinician, request access using the Health ID. Include treatment permission if you plan to record a consultation. Review the request as the patient and approve it.
+4. Record a consultation and issue a prescription. Open the prescription in the patient wallet. To check the audit trail, [submit a correction](docs/OPERATIONS.md#correcting-a-clinical-record) and open **Version history** as the patient.
 
 **To try a visit**, use two signed-in browser profiles on [localhost](http://localhost:3000).
 
@@ -91,7 +103,15 @@ The [mobile setup guide](apps/patient_mobile/README.md) covers Android emulator 
 3. Open the bell on either account to see the update. Booking shares the patient's name and Health ID with the doctor. Access to records still requires a separate request and patient approval.
 4. Add a personal reminder or choose a follow-up date when recording a consented consultation. The patient can book the follow-up, mark it done or dismiss it. The bell includes a reminder preference. In-app alerts appear on the web and in the [Flutter patient app](apps/patient_mobile/README.md#appointments-and-notifications).
 
-See the [operator guide](docs/OPERATIONS.md) for account provisioning, clinic administration, payment testing, and GST e-invoicing. Optional [background notifications](docs/PUSH.md) connect the Flutter patient app to Firebase Cloud Messaging. The default local build uses the inbox until a project is configured.
+## Background notifications
+
+The web and Flutter inboxes work without Firebase. On a configured Android or iOS build, open the bell, enable **Background notifications**, and grant device permission. Alerts use generic lock-screen text. Tapping one opens the authenticated inbox. Turning off scheduled reminders leaves booking changes and doctor access requests enabled.
+
+| Goal | Setup |
+| --- | --- |
+| Use the inbox locally | Leave `PUSH_PROVIDER` unset. The API stores updates and scheduled reminders in PostgreSQL. |
+| Test background delivery locally | Follow the [simulator setup](docs/PUSH.md#local-check-without-cloud-credentials). It runs a second API on port `43192` and checks simulated deliveries, device registration changes, logout, and opt-out. |
+| Test on a phone | [Configure Firebase and the backend sender](docs/PUSH.md#enable-firebase-later), set up APNs for iOS, and run the [device checks](docs/PUSH.md#device-acceptance-check). |
 
 ## Repository layout
 
@@ -103,8 +123,12 @@ See the [operator guide](docs/OPERATIONS.md) for account provisioning, clinic ad
 | [`packages/health-domain`](packages/health-domain) | Shared domain types, JSON schema, and demo fixtures |
 | [`tests`](tests) | Playwright browser and API scenarios |
 | [`docs/API.md`](docs/API.md) | Versioned API contracts, authorization, and billing lifecycle |
+| [`docs/OPERATIONS.md`](docs/OPERATIONS.md) | Account provisioning, document recovery, clinic billing, and GST setup |
+| [`docs/PUSH.md`](docs/PUSH.md) | Background delivery, local testing, Firebase, and APNs |
 
 ## Verify locally
+
+From the repository root, keep the development API running with embedded PostgreSQL for the recovery and push tests.
 
 ```bash
 npm run lint
@@ -113,6 +137,7 @@ npm --prefix backend run typecheck
 npm --prefix backend run test:config
 npm --prefix backend run test:documents
 npm --prefix backend run test:recovery
+npm --prefix backend run test:push
 npm test
 npm run build
 ```
@@ -128,11 +153,32 @@ npm run test:e2e
 
 With both servers running on the default local ports, run `npx playwright test tests/appointments.spec.ts --workers=1` for the booking, follow-up and inbox workflow. It uses embedded development PostgreSQL, creates synthetic accounts and a clinic, and withdraws the test doctor's remaining slots on exit.
 
-The suite provisions synthetic accounts, so use a development database. Provider simulations are opt-in and documented in the [operator guide](docs/OPERATIONS.md). The [Flutter guide](apps/patient_mobile/README.md#verify) covers analysis, unit tests, the Android debug build, and the API-backed patient test.
+The suite provisions synthetic accounts, so use a development database. Provider simulations are opt-in and documented in the [operator guide](docs/OPERATIONS.md).
+
+For Flutter, run these checks from the repository root after installing mobile dependencies.
+
+```bash
+cd apps/patient_mobile
+flutter analyze
+flutter test
+flutter build apk --debug
+```
+
+On Windows, run `./test-live.ps1` from that directory for the [API-backed patient workflow](apps/patient_mobile/README.md#verify). With the [local push simulator](docs/PUSH.md#local-check-without-cloud-credentials) running, use `./test-live.ps1 -TestPush` to check all three alert types. The test uses real API sessions and PostgreSQL with a simulated phone.
 
 ## Deployment status
 
-The authenticated application requires a running NestJS API and PostgreSQL. A static GitHub Pages showcase can introduce the project. Use synthetic records in demos and test environments. The API checks required production settings at startup; run `NODE_ENV=production npm --prefix backend run preflight` in the target environment. Razorpay and ClearTax features have been exercised in simulation. Provider sandbox validation, production security review, and ABDM/ABHA integration remain pending.
+The [Cloudflare Pages preview](https://medivault-preview.pages.dev/demo/) shows the sample wallet. The authenticated MVP runs locally. Review the [pilot checklist](docs/MVP_STATUS.md#remaining-before-a-real-pilot) before hosting it with real data.
+
+| Area | Current status |
+| --- | --- |
+| Web, API, and Flutter | Local workflows use PostgreSQL. Android debug builds are available through the build command above. Release signing and physical device validation remain open. |
+| Mobile push | Local delivery simulation is tested. Firebase project setup, APNs credentials, and real background delivery tests are pending. |
+| Documents | Local encryption and recovery tests are available. Validate the production S3 bucket, ClamAV scanner, and backup restoration in staging. |
+| Clinic billing and GST | Razorpay test checkout and simulated GST e-invoicing have been exercised. Live collections and IRP submission require provider setup and validation. |
+| Health identity | Patients use an internal MediVault Health ID. ABDM/ABHA integration is deferred until sandbox access is available. |
+
+For a deployment, follow the [production preflight guide](docs/OPERATIONS.md#production-release-preflight). With the target environment configured and `NODE_ENV=production`, run `npm --prefix backend run preflight` before starting the API.
 
 ## Feedback and support
 

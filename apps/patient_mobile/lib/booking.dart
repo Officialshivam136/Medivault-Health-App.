@@ -17,6 +17,7 @@ class BookingPage extends ConsumerStatefulWidget {
 
 class _BookingState extends ConsumerState<BookingPage> {
   String? practice, slotId;
+  String query = '';
   DateTime? day;
   bool busy = false;
 
@@ -60,9 +61,41 @@ class _BookingState extends ConsumerState<BookingPage> {
     }
     final slots = schedule
         .choices(visit: visit, followUp: follow)
-        .where((s) => s.start.isAfter(DateTime.now()))
+        .where(
+          (s) =>
+              s.start.isAfter(DateTime.now()) &&
+              query
+                  .trim()
+                  .toLowerCase()
+                  .split(RegExp(r'\s+'))
+                  .every(
+                    (w) => [
+                      s.doctor,
+                      s.clinic,
+                      s.city,
+                      s.specialty,
+                    ].whereType<String>().join(' ').toLowerCase().contains(w),
+                  ),
+        )
         .toList();
+    final search = TextField(
+      key: const Key('doctor-search'),
+      decoration: const InputDecoration(
+        labelText: 'Find a doctor',
+        hintText: 'Name, specialty, city or clinic',
+        prefixIcon: Icon(Icons.search),
+      ),
+      onChanged: (value) => setState(() {
+        query = value;
+        practice = null;
+        day = null;
+        slotId = null;
+      }),
+    );
     if (slots.isEmpty) {
+      if (query.isNotEmpty) {
+        return [search, const Text('No matching times. Try another search.')];
+      }
       return [
         const SizedBox(height: 36),
         const Icon(Icons.event_busy_outlined, size: 40),
@@ -89,6 +122,7 @@ class _BookingState extends ConsumerState<BookingPage> {
     final style = Theme.of(context).textTheme.titleMedium;
     final local = MaterialLocalizations.of(context);
     return [
+      if (visit == null) search,
       if (visit != null) Text('Current time · ${when(context, visit.start)}'),
       if (follow != null) Text('Follow-up due · ${when(context, follow.due)}'),
       const Text('30-minute visits · All times in IST'),

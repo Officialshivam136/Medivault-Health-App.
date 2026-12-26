@@ -71,6 +71,8 @@ class _CentreState extends ConsumerState<NotificationCentre> {
         'Open appointments',
       ),
       Destination.access => (Icons.shield_outlined, 'Open access'),
+      Destination.family => (Icons.family_restroom, 'Open family'),
+      Destination.medications => (Icons.medication, 'Open medicines'),
       Destination.records => (Icons.folder_outlined, 'Open wallet'),
       null => (Icons.notifications_none, ''),
     };
@@ -169,8 +171,10 @@ class _CentreState extends ConsumerState<NotificationCentre> {
     SwitchListTile(
       key: const Key('reminder-preference'),
       contentPadding: EdgeInsets.zero,
-      title: const Text('Visit and follow-up reminders'),
-      subtitle: const Text('Show scheduled reminders in your inbox and on enabled devices'),
+      title: const Text('Visit, follow-up and medicine reminders'),
+      subtitle: const Text(
+        'Includes medicine alerts in your inbox and on enabled devices',
+      ),
       value: page.reminders,
       onChanged: busy
           ? null

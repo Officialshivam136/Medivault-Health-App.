@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
+import 'language.dart';
 import 'care.dart';
 import 'care_state.dart';
 
@@ -21,8 +22,8 @@ class VisitsCard extends ConsumerWidget {
           backgroundColor: Theme.of(context).colorScheme.primaryContainer,
           child: const Icon(Icons.calendar_month_outlined),
         ),
-        title: const Text(
-          'Appointments',
+        title: Text(
+          ref.watch(hindiProvider)?'अपॉइंटमेंट':'Appointments',
           style: TextStyle(fontWeight: FontWeight.w600),
         ),
         subtitle: Text(
@@ -191,7 +192,7 @@ class _AppointmentsState extends ConsumerState<AppointmentsPage> {
             FilledButton.icon(
               onPressed: busy ? null : () => context.push('/appointments/book'),
               icon: const Icon(Icons.add),
-              label: const Text('Book a visit'),
+              label: Text(ref.watch(hindiProvider)?'अपॉइंटमेंट लें':'Book a visit'),
             ),
             const SizedBox(height: 22),
             Text('Your visits', style: heading),

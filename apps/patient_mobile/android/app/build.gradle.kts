@@ -11,7 +11,8 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-if (file("google-services.json").isFile) {
+val doctorApp = project.findProperty("target")?.toString()?.endsWith("doctor.dart") == true
+if (!doctorApp && file("google-services.json").isFile) {
     apply(plugin = "com.google.gms.google-services")
 }
 
@@ -27,7 +28,8 @@ android {
 
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.medivault.medivault_patient"
+        applicationId = if (doctorApp) "com.medivault.doctor" else "com.medivault.medivault_patient"
+        manifestPlaceholders["appLabel"] = if (doctorApp) "MediVault Doctor" else "MediVault"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = maxOf(flutter.minSdkVersion, 24)

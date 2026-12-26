@@ -19,11 +19,12 @@ class Slot {
       doctor = row['doctor'] as String,
       clinic = row['clinic'] as String,
       membershipId = row['membership_id'] as String?,
+      city = row['city'] as String?,
       specialty = row['specialization'] as String?,
       start = DateTime.parse(row['starts_at'] as String).toUtc();
 
   final String id, doctorId, doctor, clinic;
-  final String? membershipId, specialty;
+  final String? membershipId, specialty, city;
   final DateTime start;
 
   String get practice => '$doctorId/${membershipId ?? "individual"}';
@@ -85,7 +86,7 @@ class Schedule {
       .toList();
 }
 
-enum Destination { appointments, access, records }
+enum Destination { appointments, access, records, medications, family }
 
 class Notice {
   Notice.fromJson(Json row)
@@ -96,6 +97,8 @@ class Notice {
       unread = row['read_at'] == null,
       destination = switch (row['target']) {
         'Appointments' => Destination.appointments,
+        'Medications' => Destination.medications,
+        'Family' => Destination.family,
         'Sharing' => Destination.access,
         'Records' => Destination.records,
         _ => null,

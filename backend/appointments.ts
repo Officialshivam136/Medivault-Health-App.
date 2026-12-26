@@ -75,7 +75,8 @@ export async function calendar(db: Pool, viewer: Actor, summary = false) {
   const doctor = a.role === "doctor";
   const [slots, visits, followUps] = await Promise.all([
     summary ? { rows: [] } : db.query(`select s.id,s.doctor as doctor_id,d.name as doctor,s.clinic,s.starts_at,s.membership_id,
-      (select specialization from doctor_applications where doctor=d.id and status='Approved') as specialization
+      (select specialization from doctor_applications where doctor=d.id and status='Approved') as specialization,
+      (select o.city from organization_memberships m join organizations o on o.id=m.organization where m.id=s.membership_id) as city
       from appointment_slots s join accounts d on d.id=s.doctor
       where ${activeSlot} and (not $2::boolean or s.doctor=$1)
       and not exists(select 1 from appointments x where x.status='Booked' and

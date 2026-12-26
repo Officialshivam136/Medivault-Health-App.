@@ -6,6 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'api.dart';
+import 'household.dart';
+import 'language.dart';
 import 'appointments.dart';
 import 'booking.dart';
 import 'care.dart';
@@ -36,6 +38,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/',
         builder: (_, _) => const SessionGate(),
         routes: [
+          GoRoute(path:'household',builder:(_,_)=>const Household()),
           GoRoute(path: 'report', builder: (_, _) => const UploadPage()),
           GoRoute(path: 'profile', builder: (_, _) => const ProfilePage()),
           GoRoute(path: 'notifications', builder: (_, _) => const NotificationCentre()),
@@ -219,6 +222,7 @@ class _SignInPageState extends ConsumerState<SignInPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    Align(alignment:Alignment.centerRight,child:TextButton(onPressed:ref.read(hindiProvider.notifier).toggle,child:Text(ref.watch(hindiProvider)?'English':'हिन्दी'))),
                     const Align(
                       alignment: Alignment.centerLeft,
                       child: CircleAvatar(
@@ -237,8 +241,8 @@ class _SignInPageState extends ConsumerState<SignInPage> {
                     const SizedBox(height: 8),
                     Text(
                       register
-                          ? 'Create your patient account.'
-                          : 'Sign in to your health wallet.',
+                          ? (ref.watch(hindiProvider)?'अपना मरीज़ खाता बनाएँ।':'Create your patient account.')
+                          : (ref.watch(hindiProvider)?'अपने हेल्थ वॉलेट में लॉगिन करें।':'Sign in to your health wallet.'),
                     ),
                     const SizedBox(height: 24),
 
@@ -282,8 +286,8 @@ class _SignInPageState extends ConsumerState<SignInPage> {
                       controller: phone,
                       keyboardType: TextInputType.phone,
                       autofillHints: const [AutofillHints.telephoneNumber],
-                      decoration: const InputDecoration(
-                        labelText: 'Mobile number',
+                      decoration: InputDecoration(
+                        labelText: ref.watch(hindiProvider)?'मोबाइल नंबर':'Mobile number',
                       ),
                       validator: (value) =>
                           RegExp(r'^\+?[0-9]{10,15}$')
@@ -304,7 +308,7 @@ class _SignInPageState extends ConsumerState<SignInPage> {
                       maxLength: register ? 128 : null,
                       onFieldSubmitted: (_) => submit(),
                       decoration: InputDecoration(
-                        labelText: 'Password',
+                        labelText: ref.watch(hindiProvider)?'पासवर्ड':'Password',
                         suffixIcon: IconButton(
                           tooltip: hide ? 'Show password' : 'Hide password',
                           onPressed: () => setState(() => hide = !hide),
@@ -337,8 +341,8 @@ class _SignInPageState extends ConsumerState<SignInPage> {
                       onPressed: busy ? null : submit,
                       child: Text(
                         register
-                            ? (busy ? 'Please wait…' : 'Create account')
-                            : (busy ? 'Signing in…' : 'Sign in'),
+                            ? (busy ? 'Please wait…' : (ref.watch(hindiProvider)?'खाता बनाएँ':'Create account'))
+                            : (busy ? 'Signing in…' : (ref.watch(hindiProvider)?'लॉगिन':'Sign in')),
                       ),
                     ),
                     TextButton(
@@ -353,8 +357,8 @@ class _SignInPageState extends ConsumerState<SignInPage> {
                             }),
                       child: Text(
                         register
-                            ? 'Back to sign in'
-                            : 'Create a patient account',
+                            ? (ref.watch(hindiProvider)?'लॉगिन पर वापस जाएँ':'Back to sign in')
+                            : (ref.watch(hindiProvider)?'मरीज़ खाता बनाएँ':'Create a patient account'),
                       ),
                     ),
                     if (!register)
@@ -421,11 +425,13 @@ class _WalletPageState extends ConsumerState<WalletPage> {
     ref.invalidate(inboxProvider);
     final target = await context.push<Destination>('/notifications');
     if (!mounted || target == null) return;
-    if (target == Destination.appointments) {
+    if(target==Destination.family){
+      context.push('/household');
+    }else if (target == Destination.appointments) {
       ref.invalidate(scheduleProvider);
       context.push('/appointments');
     } else {
-      setState(() => tab = target == Destination.access ? 3 : 0);
+      setState(() => tab = target == Destination.access ? 3 : target==Destination.medications?4:0);
       await refresh();
     }
   }
@@ -442,6 +448,7 @@ class _WalletPageState extends ConsumerState<WalletPage> {
 
   @override
   Widget build(BuildContext context) {
+    final hi=ref.watch(hindiProvider);
     ref.watch(pushProvider.notifier);
     final state = ref.watch(walletProvider);
     return Scaffold(
@@ -486,26 +493,26 @@ class _WalletPageState extends ConsumerState<WalletPage> {
       bottomNavigationBar: NavigationBar(
         selectedIndex: tab,
         onDestinationSelected: (value) => setState(() => tab = value),
-        destinations: const [
+        destinations: [
           NavigationDestination(
             icon: Icon(Icons.account_balance_wallet_outlined),
-            label: 'Wallet',
+            label: hi?'वॉलेट':'Wallet',
           ),
           NavigationDestination(
             icon: Icon(Icons.folder_copy_outlined),
-            label: 'Reports',
+            label: hi?'रिपोर्ट':'Reports',
           ),
           NavigationDestination(
             icon: Icon(Icons.receipt_long_outlined),
-            label: 'Prescriptions',
+            label: hi?'पर्चे':'Prescriptions',
           ),
           NavigationDestination(
             icon: Icon(Icons.shield_outlined),
-            label: 'Access',
+            label: hi?'अनुमति':'Access',
           ),
           NavigationDestination(
             icon: Icon(Icons.medication_outlined),
-            label: 'Medicines',
+            label: hi?'दवाइयाँ':'Medicines',
           ),
         ],
       ),
@@ -545,16 +552,20 @@ class _WalletPageState extends ConsumerState<WalletPage> {
                     if (tab == 0) ...[
                       _PatientCard(patient: widget.patient),
                       const VisitsCard(),
+                      Wrap(spacing:6,children:[
+                        TextButton.icon(onPressed:()=>context.push('/household'),icon:const Icon(Icons.family_restroom),label:Text(hi?'परिवार और आपातकालीन कार्ड':'Family & emergency')),
+                        TextButton(onPressed:ref.read(hindiProvider.notifier).toggle,child:Text(hi?'English':'हिन्दी')),
+                      ]),
                     ],
                     Padding(
                       padding: const EdgeInsets.only(top: 8, bottom: 14),
                       child: Text(
                         [
-                          'Medical history',
+                          hi?'स्वास्थ्य इतिहास':'Medical history',
                           'Reports',
                           'Prescriptions',
-                          'Doctor access',
-                          'Medication history',
+                          hi?'डॉक्टर की अनुमति':'Doctor access',
+                          hi?'दवाइयों का इतिहास':'Medication history',
                         ][tab],
                         style: Theme.of(context).textTheme.headlineSmall,
                       ),

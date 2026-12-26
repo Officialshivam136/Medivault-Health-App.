@@ -8,6 +8,12 @@ This tracks the uploaded product build prompt against the working local applicat
 | --- | --- |
 | Patient identity | Patient registration, Gmail email verification when configured, password login and verified-email recovery, PostgreSQL session, internal Health ID, profile and allergies. |
 | Health wallet | Patient-reported records, private downloads, medications, patient-reported conditions, clinician-authored consultations and structured prescriptions. |
+| Family care | Separate dependent journals and time-limited adult sharing of record metadata and current medicines. Caregivers cannot sign in as a dependent or edit another adult's records. Guardian authority is self-attested in the local MVP. |
+| Emergency QR | Patients opt into sharing selected details for up to 30 days. A replacement invalidates the previous code. Local codes target the development computer. |
+| Report highlights | Source passages selected with local TextRank, English image OCR and PDF text extraction. No clinical interpretation. Review accuracy, resource limits, and handling of complex documents before pilot use. |
+| Medicines and discovery | Up to six reminders daily per current medicine in IST. Patients can filter open slots by doctor, specialty, clinic and city. |
+| Flutter clinician app | Verified sign-in, availability and appointment management, patient access requests, consent-scoped records, consultation entry and single-item prescriptions. Android debug package is separate from the patient application. |
+| Language | Hindi and English are available in patient navigation and selected workflows. Full translation, linguistic review, and accessibility checks are pending. |
 | Clinical corrections | Original authors can correct consultations and prescriptions with active patient consent. The web and Flutter wallets show prior versions, author, reason and time. |
 | Document protection | Private encrypted objects, integrity checks, optional development scanning, required production ClamAV and versioned S3. Migration and document backup, verification and restore commands are available. |
 | Consent | Verified clinician requests with purpose, category, record dates, expiry and treatment scope. Patient approval, denial and revocation. Record, document, medication, allergy and condition reads check active consent. |

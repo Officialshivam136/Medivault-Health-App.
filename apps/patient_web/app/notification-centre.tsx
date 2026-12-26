@@ -1,13 +1,13 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowRight, Bell, CalendarDays, CheckCheck, FileText, ShieldCheck, X } from "lucide-react";
+import { Pill, UsersRound, ArrowRight, Bell, CalendarDays, CheckCheck, FileText, ShieldCheck, X } from "lucide-react";
 import { api } from "../lib/live-api";
 
 type Notice = {
   id: string;
   kind: string;
   message: string;
-  target: "Appointments" | "Records" | "Sharing";
+  target: "Medications" | "Family" | "Appointments" | "Records" | "Sharing";
   available_at: string;
   read_at: string | null;
 };
@@ -17,7 +17,7 @@ type Feed = {
   unread_count: number;
   reminders_enabled: boolean;
 };
-const icons = { Appointments: CalendarDays, Sharing: ShieldCheck, Records: FileText };
+const icons = { Family:UsersRound, Medications:Pill, Appointments: CalendarDays, Sharing: ShieldCheck, Records: FileText };
 
 export function NotificationCentre({ patient, version, navigate }: {
   patient: boolean; version: number; navigate: (section: string) => void;
@@ -95,7 +95,7 @@ export function NotificationCentre({ patient, version, navigate }: {
               setFeed({ ...feed, reminders_enabled });
               void change("preferences", { reminders_enabled });
             }} />
-          Show appointment and follow-up reminders
+          Show appointment and follow-up reminders, including medicine alerts
         </label>}
         {error && <p className="inside" role="alert">{error} <button className="textbtn" onClick={() => load()}>Retry</button></p>}
         {!feed && !error && <p className="inside">Loading notifications…</p>}

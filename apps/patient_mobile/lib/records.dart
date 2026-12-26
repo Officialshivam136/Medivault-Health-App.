@@ -240,6 +240,7 @@ class RecordPage extends ConsumerStatefulWidget {
 class _RecordPageState extends ConsumerState<RecordPage> {
   bool busy = false;
   Uint8List? preview;
+  Future<Json>? summary;
   Future<List<Json>>? history;
 
   Future<void> retrieve({required bool save}) async {
@@ -291,6 +292,43 @@ class _RecordPageState extends ConsumerState<RecordPage> {
                 const SizedBox(height: 8),
                 Text('${r.date} · ${r.provider}'),
                 Text(r.source),
+                if ([
+                  'Lab report',
+                  'Imaging',
+                  'Discharge summary',
+                ].contains(r.category)) ...[
+                  OutlinedButton(
+                    onPressed: () => setState(() {
+                      summary = summary == null
+                          ? ref
+                                .read(apiProvider)
+                                .submit('/records/${r.id}/summary', {})
+                                .then((value) => value as Json)
+                          : null;
+                    }),
+                    child: Text(
+                      summary == null ? 'Summarize report' : 'Hide highlights',
+                    ),
+                  ),
+                  if (summary != null)
+                    FutureBuilder<Json>(
+                      future: summary,
+                      builder: (context, s) {
+                        if (s.hasError) return Text(friendlyError(s.error!));
+                        if (!s.hasData) return const LinearProgressIndicator();
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('Highlights · ${s.data!["source"]}'),
+                            for (final q in s.data!['quotes']) Text('• $q'),
+                            const Text(
+                              'Excerpts may omit context or contain reading errors. Check the original with your clinician.',
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                ],
                 if (r.revision > 1) Text('Corrected · Version ${r.revision}'),
                 if (r.note.isNotEmpty)
                   Padding(

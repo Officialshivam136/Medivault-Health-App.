@@ -91,6 +91,8 @@ import {
 import { inbox, markNotifications, notificationFilter, notificationId } from "./notifications.js";
 import { validateProductionConfig } from "./production-config.js";
 import { configuredProject, logoutSession, registerPush, removePush, startPush } from "./push.js";
+import * as tools from "./patient-tools.js";
+import { reportSummary } from "./report-summary.js";
 validateProductionConfig();
 const pushProject = configuredProject();
 await initializeStore();
@@ -508,6 +510,43 @@ class Api {
     return input;
   }
 
+  @Get("family") async family(@Req() r: Request) {
+    return tools.familyList(db,(await actor(r,"patient")).id);
+  }
+  @Post("family") async familyAdd(@Req() r: Request,@Body() body: unknown) {
+    const patient=await actor(r,"patient");
+    throttle(r);
+    return tools.addFamily(db,patient.id,body);
+  }
+  @Post("family/:id/decision") async familyDecision(@Req() r: Request,@Param("id") id:string,@Body() body: unknown) {
+    return tools.changeFamily(db,(await actor(r,"patient")).id,id,body);
+  }
+  @Get("family/:id/records") async familyView(@Req() r: Request,@Param("id") id:string) {
+    return tools.familyView(db,(await actor(r,"patient")).id,id);
+  }
+  @Post("family/:id/records") async familyNote(@Req() r: Request,@Param("id") id:string,@Body() body: unknown) {
+    return tools.familyNote(db,(await actor(r,"patient")).id,id,body);
+  }
+  @Get("emergency") async emergency(@Req() r: Request) {
+    const patient=await actor(r,"patient");
+    return (await db.query("select snapshot,expires_at,views from emergency_cards where patient=$1 and expires_at>now()",[patient.id])).rows[0] ?? {};
+  }
+  @Post("emergency") async createEmergency(@Req() r: Request,@Body() body: unknown) {
+    return tools.issueEmergency(db,(await actor(r,"patient")).id,body);
+  }
+  @Post("emergency/revoke") async revokeEmergency(@Req() r: Request) {
+    await db.query("delete from emergency_cards where patient=$1",[(await actor(r,"patient")).id]);
+    return {revoked:true};
+  }
+  @Post("emergency/view") async openEmergency(@Body() body: unknown) {
+    return tools.scanEmergency(db,body);
+  }
+  @Post("records/:id/summary") async summarize(@Req() r: Request,@Param("id") id:string) {
+    return reportSummary(db,(await actor(r,"patient")).id,id);
+  }
+  @Post("medications/:id/reminders") async medicineTimes(@Req() r: Request,@Param("id") id:string,@Body() body: unknown) {
+    return tools.setMedicine(db,(await actor(r,"patient")).id,id,body);
+  }
   @Get("patients/me/profile") async patientProfile(@Req() r: Request) {
     const patient = await actor(r, "patient");
     return readProfile(db, patient.id);
@@ -1122,7 +1161,7 @@ class Api {
       await db.query(
         "select " +
           medCols +
-          " from medications where patient=$1 order by start_date desc,id",
+          ",reminder_times from medications where patient=$1 order by start_date desc,id",
         [a.id],
       )
     ).rows;
@@ -1199,14 +1238,7 @@ class Api {
     @Body() body: unknown,
   ) {
     const a = await actor(r, "patient");
-    const { active } = z.object({ active: z.boolean() }).strict().parse(body);
-    const q = await db.query(
-      "update medications set active=$3 where id=$1 and patient=$2 returning " +
-        medCols,
-      [z.uuid().parse(id), a.id, active],
-    );
-    if (!q.rowCount) throw new NotFoundException();
-    return q.rows[0];
+    return tools.setMedicine(db,a.id,id,body,true);
   }
   @Get("consents/:id/medications") async sharedMeds(
     @Req() r: Request,
@@ -1370,3 +1402,6 @@ const bill = () =>
 void bill();
 setInterval(bill, 60000).unref();
 startPush(db, pushProject);
+const prepareReminders = () => tools.scheduleMedicines(db).catch(() => console.error("Medicine scheduling failed"));
+void prepareReminders();
+setInterval(prepareReminders, 3600000).unref();

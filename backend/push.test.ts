@@ -5,6 +5,7 @@ import test from "node:test";
 import { Pool } from "pg";
 import { changeVisit, personalReminder, publishSlots, reserve, resolveFollowUp } from "./appointments.js";
 import { notify } from "./notifications.js";
+import { scheduleMedicines, setMedicine } from "./patient-tools.js";
 import { requestGrant } from "./organizations.js";
 import { dispatchPush, fcmTransport, logoutSession, registerPush, removePush, type Transport } from "./push.js";
 
@@ -109,6 +110,24 @@ test("PostgreSQL dispatch handles scheduling, identity changes, concurrent worke
     assert.equal(await run(async () => "unregistered"),1);
     assert.equal((await db.query("select count(*)::int n from push_devices")).rows[0].n,0);
     await registerPush(db,q.id,second,{...device,fid:fid()},project);
+    const medicine = (await db.query(`insert into medications(patient,name,strength,frequency,start_date,active)
+      values($1,'Synthetic','Sample','Sample',current_date,true) returning id`,[q.id])).rows[0];
+    await setMedicine(db,q.id,medicine.id,{times:["08:15","22:30"]});
+    const doses = async () => (await db.query(
+      "select id from notifications where medication_id=$1 and retired_at is null order by available_at",
+      [medicine.id])).rows;
+    const firstWindow = await doses();
+    assert.ok(firstWindow.length >= 4);
+    await Promise.all([scheduleMedicines(db),scheduleMedicines(db)]);
+    assert.deepEqual(await doses(),firstWindow);
+    await db.query("update notifications set available_at=clock_timestamp() where id=$1",[firstWindow[0].id]);
+    await db.query("update accounts set reminders_enabled=false where id=$1",[q.id]);
+    assert.equal(await run(),0);
+    await db.query("update accounts set reminders_enabled=true where id=$1",[q.id]);
+    assert.equal(await run(),1);
+    assert.equal(await run(),0);
+    await setMedicine(db,q.id,medicine.id,{active:false},true);
+    assert.equal((await doses()).length,0);
     await logoutSession(db,second);
     assert.equal((await db.query("select count(*)::int n from push_devices")).rows[0].n,0);
   } finally {

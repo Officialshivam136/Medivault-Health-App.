@@ -83,6 +83,12 @@ test("patients book, reschedule and follow up with a verified doctor through the
     const slots = (await read(d, "appointments")).slots;
     expect(slots).toHaveLength(4);
     await button(page, "Book a visit").click();
+    const search = page.getByPlaceholder("Name, specialty, city or clinic");
+    await search.fill("no-match-"+tag);
+    await expect(page.getByText("No matches. Try a different name, specialty or city.")).toBeVisible();
+    await search.fill(doctor.name);
+    await expect(page.getByLabel("Doctor and clinic").locator("option")).toHaveCount(1);
+    await search.clear();
     await page.getByLabel("Doctor and clinic").selectOption(doctor.id + "/individual");
     const times = page.locator(".visit-times button");
     await expect(times).toHaveCount(4);

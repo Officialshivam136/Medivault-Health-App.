@@ -1,5 +1,6 @@
 "use client";
 
+import {useLanguage} from "./language";
 import { useState, type FormEvent, type ReactNode } from "react";
 import {
   ArrowRight,
@@ -36,6 +37,7 @@ export const patientSections = [
   "Profile",
 ] as const;
 export const patientTitles: Record<string, string> = {
+  Family:"Family profiles", Emergency:"Emergency card",
   Overview: "Health overview",
   Records: "Medical records",
   Medications: "Medications",
@@ -44,6 +46,7 @@ export const patientTitles: Record<string, string> = {
   Profile: "Profile & settings",
 };
 export const patientDescriptions: Record<string, string> = {
+  Family:"Manage dependent journals and family access requests.", Emergency:"Choose what to share in an emergency.",
   Overview: "Your health information, all in one place.",
   Records: "Find reports, prescriptions, and visits in your health history.",
   Medications: "Track the medicines you take and those you took previously.",
@@ -76,31 +79,32 @@ export function PatientOverview({
   records: ReactNode;
   go: (s: string) => void;
 }) {
+  const {hi,t}=useLanguage();
   const [copy, setCopy] = useState("");
   const cards = [
     {
-      label: "Medical records",
+      label: t("Medical records","मेडिकल रिकॉर्ड"),
       count: recordCount,
       icon: FolderClosed,
       color: "teal",
       tab: "Records",
     },
     {
-      label: "Active medications",
+      label: t("Active medications","वर्तमान दवाइयाँ"),
       count: medications.length,
       icon: Pill,
       color: "blue",
       tab: "Medications",
     },
     {
-      label: "Pending requests",
+      label: t("Pending requests","लंबित अनुरोध"),
       count: pending.length,
       icon: UsersRound,
       color: "amber",
       tab: "Sharing",
     },
     {
-      label: "Recorded allergies",
+      label: t("Recorded allergies","दर्ज एलर्जी"),
       count: allergyCount,
       icon: HeartPulse,
       color: "rose",
@@ -114,12 +118,12 @@ export function PatientOverview({
           <div className="welcomeinner">
             <div className="date">
               <Sun size={15} />
-              {new Intl.DateTimeFormat("en-IN", { dateStyle: "full" }).format(
+              {new Intl.DateTimeFormat(hi?"hi-IN":"en-IN", { dateStyle: "full" }).format(
                 new Date(),
               )}
             </div>
-            <h2>Hello, {name.split(" ")[0]}.</h2>
-            <p>Welcome back to your health workspace.</p>
+            <h2>{t("Hello","नमस्ते")}, {name.split(" ")[0]}.</h2>
+            <p>{t("Welcome back to your health workspace.","अपने स्वास्थ्य खाते में फिर से स्वागत है।")}</p>
           </div>
         </section>
         <section className="idcard patient-idcard">
@@ -143,13 +147,13 @@ export function PatientOverview({
               }}
             >
               <Copy size={13} />
-              {copy || "Copy ID"}
+              {copy || t("Copy ID","आईडी कॉपी करें")}
             </button>
           </footer>
         </section>
       </div>
       <div className="sectionlabel">
-        <h2>Health snapshot</h2>
+        <h2>{t("Health snapshot","स्वास्थ्य की झलक")}</h2>
       </div>
       <div className="stats">
         {cards.map(({ label, count, icon: Icon, color, tab }) => (
@@ -168,9 +172,9 @@ export function PatientOverview({
       <div className="lower">
         <section className="panel">
           <div className="panelhead">
-            <h2>Recent records</h2>
+            <h2>{t("Recent records","हाल के रिकॉर्ड")}</h2>
             <button className="textbtn" onClick={() => go("Records")}>
-              View all records <ArrowRight size={14} />
+              {t("View all records","सभी रिकॉर्ड")} <ArrowRight size={14} />
             </button>
           </div>
           {records}
@@ -178,10 +182,10 @@ export function PatientOverview({
         <div className="rightcol">
           <section className="panel">
             <div className="panelhead">
-              <h2>Pending access requests</h2>
+              <h2>{t("Pending access requests","डॉक्टर के लंबित अनुरोध")}</h2>
               {pending.length > 0 && (
                 <button className="textbtn" onClick={() => go("Sharing")}>
-                  Review requests <ArrowRight size={14} />
+                  {t("Review requests","अनुरोध देखें")} <ArrowRight size={14} />
                 </button>
               )}
             </div>
@@ -194,14 +198,14 @@ export function PatientOverview({
                 </article>
               ))
             ) : (
-              <p className="inside">No requests awaiting review.</p>
+              <p className="inside">{t("No requests awaiting review.","कोई अनुरोध लंबित नहीं है।")}</p>
             )}
           </section>
           <section className="panel">
             <div className="panelhead">
-              <h2>Current medications</h2>
+              <h2>{t("Current medications","वर्तमान दवाइयाँ")}</h2>
               <button className="textbtn" onClick={() => go("Medications")}>
-                View medications <ArrowRight size={14} />
+                {t("View medications","दवाइयाँ देखें")} <ArrowRight size={14} />
               </button>
             </div>
             {medications.length ? (
@@ -217,7 +221,7 @@ export function PatientOverview({
                 </div>
               ))
             ) : (
-              <p className="inside">No current medications.</p>
+              <p className="inside">{t("No current medications.","कोई वर्तमान दवाई नहीं।")}</p>
             )}
           </section>
         </div>

@@ -17,11 +17,7 @@ class Allergy {
 
   const Allergy(this.name, this.reaction, this.severity);
   final String name, reaction, severity;
-  Json toJson() => {
-    'name': name,
-    'reaction': reaction,
-    'severity': severity,
-  };
+  Json toJson() => {'name': name, 'reaction': reaction, 'severity': severity};
 }
 
 class PatientProfile {
@@ -130,8 +126,10 @@ class Medication {
       frequency = json['frequency'] as String,
       startDate = json['start_date'] as String,
       source = json['source'] as String,
+      times = (json['reminder_times'] as List? ?? []).cast<String>(),
       active = json['active'] as bool;
 
   final String id, name, strength, frequency, startDate, source;
   final bool active;
+  final List<String> times;
 }

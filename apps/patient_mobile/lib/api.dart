@@ -223,6 +223,9 @@ class PatientApi {
     );
   }
 
+  Future<Json> details(String path) async => (await _dio.get<Json>(path,options:_auth)).data!;
+  Future<List<Json>> rows(String path) async => (await _dio.get<List>(path,options:_auth)).data!.cast<Json>();
+  Future<dynamic> submit(String path,Json data) async => (await _dio.post(path,data:data,options:_auth)).data;
   Future<Wallet> wallet() async {
     final values = await Future.wait([
       _dio.get<List<dynamic>>('/records', options: _auth),

@@ -34,6 +34,24 @@ class MedicationCard extends ConsumerStatefulWidget {
 
 class _MedicationCardState extends ConsumerState<MedicationCard> {
   bool busy = false;
+  Future<void> setTimes(List<String> times) async {
+    setState(() => busy = true);
+    try {
+      await ref.read(apiProvider).submit(
+        '/medications/${widget.medication.id}/reminders',
+        {'times': times},
+      );
+      if (mounted) ref.invalidate(walletProvider);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(friendlyError(e))));
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
   Future<void> change() async {
     if (busy) return;
     final m = widget.medication;
@@ -63,6 +81,42 @@ class _MedicationCardState extends ConsumerState<MedicationCard> {
             Text(m.name, style: Theme.of(context).textTheme.titleMedium),
             Text('${m.strength} · ${m.frequency}'),
             Text('Started ${m.startDate} · ${m.source}'),
+            if (m.active) ...[
+              Wrap(
+                spacing: 6,
+                children: [
+                  for (final time in m.times)
+                    InputChip(
+                      label: Text('$time IST'),
+                      onDeleted: busy
+                          ? null
+                          : () => setTimes(
+                              m.times.where((v) => v != time).toList(),
+                            ),
+                    ),
+                ],
+              ),
+              if (m.times.length < 6)
+                TextButton.icon(
+                  icon: const Icon(Icons.alarm_add),
+                  label: const Text('Daily reminder · IST'),
+                  onPressed: busy
+                      ? null
+                      : () async {
+                          final time = await showTimePicker(
+                            context: context,
+                            initialTime: const TimeOfDay(hour: 9, minute: 0),
+                            helpText: 'Daily reminder in India Standard Time',
+                          );
+                          if (time == null || !mounted) return;
+                          final value =
+                              '${time.hour.toString().padLeft(2, "0")}:${time.minute.toString().padLeft(2, "0")}';
+                          if (!m.times.contains(value)) {
+                            await setTimes([...m.times, value]);
+                          }
+                        },
+                ),
+            ],
             TextButton(
               onPressed: busy ? null : change,
               child: Text(m.active ? 'Mark as previous' : 'Mark as current'),

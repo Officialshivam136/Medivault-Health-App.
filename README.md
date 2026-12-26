@@ -13,6 +13,9 @@ The public preview uses sample data. To try sign-in, shared appointments, or the
 | Workspace | Features |
 | --- | --- |
 | **Patient wallet** | Upload reports and prescriptions, search and filter records on the web, and track medications, allergies, and conditions. Review access history and approve, deny, or revoke requests. |
+| **Family** | Maintain separate journals for dependents or request a 30-day, read-only overview from an adult patient. Either person can end the connection. |
+| **Emergency card** | Choose which details to share through an expiring QR code and revoke it from the wallet. Anyone with the link can open it until it expires or is revoked. |
+| **Report highlights** | Select key passages from searchable PDFs, English report images, and record notes on the API server. Compare the excerpts against the original. |
 | **Clinicians** | Apply for verification, request access, and record consultations and prescriptions with treatment permission. The original clinician can submit corrections. Patients can compare versions on the web and in Flutter. |
 | **Appointments** | Publish half-hour slots as a verified clinician. Patients can book, reschedule, cancel, and track follow-ups on the web or in Flutter. |
 | **Notifications** | Filter unread updates, open the related record or appointment, and manage reminders. The Flutter app supports optional [background alerts](#background-notifications) for appointments, follow-ups, and doctor access requests. |
@@ -85,6 +88,8 @@ flutter run
 
 The [mobile setup guide](apps/patient_mobile/README.md) covers Android emulator routing, USB forwarding, HTTPS configuration, and building the APK. The patient app also provides profile, allergy, condition, and access-history screens against the same API.
 
+For the clinician app, run `flutter run -t lib/doctor.dart` in the same directory. Android uses a separate application ID, so both apps can be installed together. Complete verification on the web before signing in. See [doctor app](apps/patient_mobile/README.md#doctor-app).
+
 ## Try the workflow
 
 **For a quick preview**, open the [sample wallet](http://localhost:3000/demo), review a request in **Sharing**, and approve it. Open the [clinician demo](http://localhost:3000/clinic) in the same browser profile and view the authorized records. Revoke the grant from the wallet to see the clinician view update. This preview uses browser storage and synthetic data.
@@ -102,6 +107,15 @@ The [mobile setup guide](apps/patient_mobile/README.md) covers Android emulator 
 2. As a patient, select **Book a visit** on Overview. Choose the doctor, clinic, date and time, then confirm. Use **Appointments** (**Visits** on smaller screens) to reschedule or cancel.
 3. Open the bell on either account to see the update. Booking shares the patient's name and Health ID with the doctor. Access to records still requires a separate request and patient approval.
 4. Add a personal reminder or choose a follow-up date when recording a consented consultation. The patient can book the follow-up, mark it done or dismiss it. The bell includes a reminder preference. In-app alerts appear on the web and in the [Flutter patient app](apps/patient_mobile/README.md#appointments-and-notifications).
+
+## More patient tools
+
+- Open **Family** on the web overview or **Family & emergency** in Flutter. A dependent journal contains separate dated entries for visits, medicines, and reports. An adult must approve a request before you can see their record titles, dates, categories, and current medication details. Files and clinical notes stay private.
+- Open **Emergency QR** to select a contact or profile fields. Save the code when it appears. The default link opens on the development computer. For cross-device scans, set the backend's `PUBLIC_WEB_ORIGIN` to the HTTPS website serving the same API. The patient can revoke or replace the card at any time.
+- In **Medications**, add up to six daily reminder times in IST to a current medicine. Moving it to previous clears the schedule. Alerts expire after one hour. Check the reminder preference in the bell.
+- Search by doctor, specialty, clinic, or city when booking. Results cover verified doctors with available times. Individual practices may have no city or specialty on file.
+- In **Records**, expand a lab report, imaging report, or discharge summary and select **Summarize report**. Local OCR and extractive ranking return source passages. Check the full report with a clinician. Image-only PDFs need a searchable copy, an image upload, or a record note.
+- Switch between English and Hindi on sign-in and in the patient dashboard. Translation coverage is partial. Medical content remains in its original language.
 
 ## Background notifications
 

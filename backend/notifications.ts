@@ -2,7 +2,7 @@ import { NotFoundException } from "@nestjs/common";
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
 
-type Target = "Appointments" | "Sharing" | "Records";
+type Target = "Appointments" | "Sharing" | "Records" | "Family" | "Medications";
 type DB = Pool | PoolClient;
 export const notificationId = z.string().regex(/^[1-9][0-9]{0,17}$/);
 export const notificationFilter = z.object({
@@ -29,7 +29,7 @@ export async function retireReminder(db: DB, id: string) {
 // The delivery time is persisted with the original event. A process restart cannot re-send it.
 const visible = `recipient=$1 and retired_at is null and available_at<=now()
   and (expires_at is null or expires_at>now())
-  and (reminder_for is null or (select reminders_enabled from accounts where id=$1))`;
+  and ((reminder_for is null and medication_id is null) or (select reminders_enabled from accounts where id=$1))`;
 
 export async function inbox(db: Pool, account: string, query: z.infer<typeof notificationFilter>) {
   const result = await db.query(

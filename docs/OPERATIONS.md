@@ -8,6 +8,10 @@ Set `NODE_ENV=production`, `DATABASE_URL`, `GMAIL_SMTP_USER`, `GMAIL_SMTP_APP_PA
 
 Put the API behind HTTPS and restrict access to PostgreSQL. The API now sends no-store and defensive response headers; its HSTS header applies when `NODE_ENV=production` and assumes the public endpoint uses HTTPS. Test a database backup and restore, payment webhooks, email delivery, and IRP registration on staging before using real patient data. Review [MVP status](MVP_STATUS.md) for the remaining clinical and operational launch blockers.
 
+## Emergency cards
+
+Set `PUBLIC_WEB_ORIGIN` on the API to the trusted HTTPS web origin serving the same database. The development fallback is `http://localhost:3000`. Public scans require a connection to the website and API. Verify the viewer on a second device before sharing codes. Disable request-body logging on the viewer endpoint and keep analytics away from the emergency route. A screenshot or saved copy of an opened card cannot be recalled by revoking the code. The snapshot remains fixed until replacement. Expiry blocks new views. Revoke or replace the card to remove the previous snapshot from the active table.
+
 ## Private documents
 
 New reports, uploaded prescriptions and doctor credentials are encrypted with AES-256-GCM and stored under random object IDs. PostgreSQL holds each reference, version where applicable, and the SHA-256 checksum. Downloads go through the authorized API. A configured scanner runs before parsing uploads and before returning downloaded bytes. Keep storage, backups and scanner traffic private.

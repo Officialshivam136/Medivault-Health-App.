@@ -35,11 +35,24 @@ The bell opens **Notifications**. Filter unread messages, mark one or all as rea
 
 On Android and iOS, enable **Background notifications** in this screen and allow device notifications to get generic alerts while the app is closed. This switch requires a configured [Firebase project and backend sender](../../docs/PUSH.md). The inbox still works with push disabled. For local testing use `./test-live.ps1 -TestPush` with the loopback simulator described in that guide.
 
+## Doctor app
+
+The clinician client shares Flutter dependencies and the API with the patient client. Use an approved doctor account. The app signs in for the current session, publishes and withdraws availability, manages booked visits, requests consent, and shows authorized records. With treatment permission the clinician can record a consultation and optionally issue a single-item prescription. Use the web workspace for credential review, multi-item prescriptions, corrections, and clinic administration.
+
+    flutter run -t lib/doctor.dart
+    flutter build apk --debug -t lib/doctor.dart --dart-define=API_ORIGIN=http://127.0.0.1:43189
+
+Android builds use `com.medivault.doctor` for the doctor app and `com.medivault.medivault_patient` for the patient app. Save each APK before building the next target because Flutter reuses the debug output path. A separate iOS doctor bundle and signing configuration remain pending.
+
+Run `./test-live.ps1 -DoctorApp` with the development API on port 43189 to exercise the doctor UI and confirm the prescription in a synthetic patient wallet.
+
 ## Verify
 
     flutter analyze
     flutter test
     flutter build apk --debug
+
+Run `./test-live.ps1 -PatientTools` from PowerShell with the local API running. This separate fixture exercises language switching, dependent journals, QR creation and revocation, report highlights, and daily medicine reminders against embedded PostgreSQL. Use synthetic data only.
 
 With the local API on port 43189 and embedded PostgreSQL running, execute `./test-live.ps1` from this folder on Windows. It creates a synthetic verified clinician and runs the Flutter integration test against the real API. With Gmail verification enabled the fixture provisions a synthetic patient directly in the local test database and signs in through the app. With email disabled the test registers through the app. It also publishes availability, checks bookings from both accounts, exercises consultation and personal reminders, waits for a scheduled alert, checks read state and preferences, and withdraws its remaining slots.
 

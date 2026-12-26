@@ -1,0 +1,138 @@
+.mv-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 5fr);
+  gap: 22px;
+  align-items: start;
+  margin-bottom: 36px;
+}
+.mv-box {
+  padding: clamp(18px, 3vw, 30px);
+  overflow-wrap: anywhere;
+}
+.mv-box h2,
+.mv-dose summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--green);
+  margin: 0 0 12px;
+}
+.mv-box p,
+.mv-summary aside,
+.mv-dose p {
+  color: var(--muted);
+  line-height: 1.6;
+}
+.mv-segment {
+  display: flex;
+  background: #edf3ee;
+  border-radius: 12px;
+  padding: 4px;
+  gap: 4px;
+  margin: 18px 0;
+}
+.mv-segment button {
+  padding: 10px;
+  flex: 1;
+  font-weight: 600;
+  border-radius: 9px;
+}
+.mv-segment button[aria-pressed="true"] {
+  color: white;
+  background: var(--green);
+}
+.mv-box form,
+.mv-dose form {
+  display: grid;
+  gap: 16px;
+  padding: 0;
+  margin: 18px 0;
+}
+.mv-box article,
+.mv-entry {
+  border-top: 1px solid var(--line);
+  padding: 18px 0 4px;
+}
+.mv-box article > strong {
+  font-size: 16px;
+}
+.mv-box img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: auto;
+}
+.mv-box .btnrow,
+.overview-actions,
+.mv-dose .btnrow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.mv-dose form {
+  grid-template-columns: minmax(0, 200px) max-content;
+  align-items: end;
+}
+.mv-dose summary {
+  cursor: pointer;
+  font-weight: 600;
+  margin: 14px 0 0;
+}
+.mv-summary aside {
+  background: #f1f7f2;
+  padding: 16px;
+  border-radius: 12px;
+  margin-bottom: 14px;
+}
+.mv-summary li {
+  margin-bottom: 6px;
+}
+.mv-public {
+  max-width: 540px;
+  margin: 8vh auto;
+}
+.mv-public .textbtn,
+.mv-lang {
+  float: right;
+}
+.mv-lang {
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: white;
+  padding: 6px 13px;
+  color: var(--green);
+  font-weight: 600;
+}
+.mv-tools {
+  margin-right: auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.mv-box [role="alert"],
+.mv-dose [role="alert"],
+.mv-summary [role="alert"] {
+  color: #9d3434;
+}
+@media (max-width: 720px) {
+  .mv-grid,
+  .mv-dose form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .overview-actions,
+  .mv-tools {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+  .mv-tools {
+    grid-column: 1/-1;
+  }
+  .overview-actions button {
+    width: 100%;
+    font-size: 13px;
+    padding-inline: 6px;
+    white-space: normal;
+  }
+}

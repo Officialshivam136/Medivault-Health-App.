@@ -47,7 +47,12 @@ Future<void> exerciseCare(
   try {
     await tap(find.byTooltip('Notifications'));
     await tap(find.text('Open wallet').first);
-    await until(find.text('Synthetic visit'));
+    await until(find.text('Medical history'));
+    await tester.scrollUntilVisible(
+      find.text('Synthetic visit'),
+      120,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tap(find.text('Synthetic visit'));
     await until(find.textContaining('Follow-up recommended ·'));
     await tap(find.text('View follow-ups'));

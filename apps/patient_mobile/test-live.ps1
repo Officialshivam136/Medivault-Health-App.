@@ -1,4 +1,4 @@
-param([switch]$NativeWindows, [switch]$TestPush)
+param([switch]$NativeWindows, [switch]$TestPush, [switch]$DoctorApp, [switch]$PatientTools)
 $ErrorActionPreference = 'Stop'
 $mobile = $PSScriptRoot
 $backend = (Resolve-Path (Join-Path $mobile '../../backend')).Path
@@ -14,7 +14,7 @@ Push-Location $backend
 try {
     npm.cmd run provision-doctor
     if ($LASTEXITCODE -ne 0) { throw 'Synthetic clinician provisioning failed.' }
-    if ($verifiedEmail) {
+    if ($verifiedEmail -or $DoctorApp -or $PatientTools) {
         # Keep live Gmail enabled. Only provision a synthetic test identity in embedded PostgreSQL.
         $env:TEST_PATIENT_PHONE = '81' + (Get-Random -Minimum 10000000 -Maximum 99999999)
         $env:TEST_PATIENT_PASSWORD = [guid]::NewGuid().ToString('N')
@@ -39,10 +39,12 @@ try {
     if ($TestPush) {
         $defines += '--dart-define=TEST_PUSH=true', "--dart-define=TEST_BACKEND_PATH=$backend"
     }
-    if ($verifiedEmail) {
+    if ($verifiedEmail -or $DoctorApp -or $PatientTools) {
         $defines += "--dart-define=TEST_PATIENT_PHONE=$env:TEST_PATIENT_PHONE", "--dart-define=TEST_PATIENT_PASSWORD=$env:TEST_PATIENT_PASSWORD"
     }
-    if ($NativeWindows) { flutter test integration_test/patient_flow_test.dart -d windows @defines }
+    if ($PatientTools) { flutter test test/live_tools_test.dart --dart-define=TEST_PATIENT_TOOLS=true --reporter expanded --dart-define=INTEGRATION_TEST_SHOULD_REPORT_RESULTS_TO_NATIVE=false @defines }
+    elseif ($DoctorApp) { flutter test test/live_doctor_test.dart --dart-define=TEST_DOCTOR_APP=true --reporter expanded --dart-define=INTEGRATION_TEST_SHOULD_REPORT_RESULTS_TO_NATIVE=false @defines }
+    elseif ($NativeWindows) { flutter test integration_test/patient_flow_test.dart -d windows @defines }
     else { flutter test test/live_patient_test.dart --reporter expanded --dart-define=INTEGRATION_TEST_SHOULD_REPORT_RESULTS_TO_NATIVE=false @defines }
     if ($LASTEXITCODE -ne 0) { throw 'Flutter integration test failed.' }
 } finally { Pop-Location }

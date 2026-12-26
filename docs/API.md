@@ -52,6 +52,25 @@ The clinician web app checks GET /consents/{grantId}/access-status while a recor
 Conditions use a separate Condition category. The patient can add a condition and mark it Resolved or Active; these entries retain patient-reported provenance. Clinician reads select conditions by onset_date within the approved range, check the current grant, and write an audit event. A consultation diagnosis remains a clinician-authored record and is not automatically turned into a patient-reported condition.
 
 New patient attachments and doctor evidence use private encrypted objects. The API can still read older PostgreSQL attachments. A detected threat returns 400. A configured scanner outage, unavailable object or failed integrity check returns 503. The [operator guide](OPERATIONS.md) covers migration and recovery.
+## Family, medicines and emergency access
+
+All routes below require the patient session except the emergency viewer. The API derives the patient from the session. Web clients use a session cookie and mobile clients send a bearer token.
+
+| Endpoint | Behaviour |
+| --- | --- |
+| `GET /family` | Lists incoming and outgoing connections, managed profiles, status, and expiry. |
+| `POST /family` | Send `type: dependent`, name, relationship and `guardian: true` to open a separate journal. Send `type: request`, relationship and the other patient's `health_id` to request read access for 30 days. Pending requests expire after seven days. |
+| `POST /family/{id}/decision` | The requested patient can send `action: approve`. Either party may send `action: close`. Closing a managed profile hides its journal. |
+| `GET /family/{id}/records` | A caregiver may read their dependent journal or an approved adult's record titles, categories, dates and current medicine names, strengths and frequencies. This route grants no file access. |
+| `POST /family/{id}/records` | A caregiver may append a title, ISO date, note and kind (`Report`, `Visit` or `Medication`) to their own dependent journal. |
+| `POST /medications/{id}/reminders` | Replace the current medication's entire `times` list with up to six daily 24-hour clock strings, e.g. `{"times":["08:00","20:00"]}`. Times use IST. An empty array disables the schedule. `GET /medications` includes `reminder_times`. |
+| `POST /records/{id}/summary` | Send `{}` to extract up to five passages from a lab report, imaging report or discharge summary. The response includes `source` and `quotes`. Uses a local TextRank implementation, PDF text extraction (up to 30 pages) and English OCR for JPEG/PNG. Review the original before relying on any excerpt. |
+| `POST /emergency` | Send boolean fields `name`, `blood_group`, `allergies`, a `contact` string, `days` from 1 to 30, and `consent: true`. Generates a snapshot and returns a PNG data URL, viewer URL and expiry once. Replaces any older card. |
+| `GET /emergency` and `POST /emergency/revoke` | Inspect active snapshot, expiry and view count, or revoke with `{}`. |
+| `POST /emergency/view` | Public bearer-link lookup. Pass `token` from the QR URL fragment in the JSON body. A valid token returns the snapshot and expiry. Treat the entire link as sensitive and exclude request bodies from logs. |
+
+The API schedules medicine alerts on a rolling three-day window and replenishes it hourly. These alerts respect the reminder preference, expire after one hour and use the same opt-in delivery path as visits. Alert targets include `Medications` and `Family`. Family requests appear in the inbox. The slot list includes optional `city` and `specialization` for doctor search.
+
 ## Appointments, follow-ups and notifications
 
 These authenticated routes use the same v1 session as the wallet. Send ISO 8601 timestamps with an explicit offset or `Z`. The web client displays times in Asia/Kolkata. Slot, appointment, membership and follow-up IDs are UUIDs. Treat notification IDs and cursors as opaque strings.

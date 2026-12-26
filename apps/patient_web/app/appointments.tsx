@@ -5,7 +5,7 @@ import { api } from "../lib/live-api";
 
 type Slot = {
   id: string; doctor_id: string; doctor: string; clinic: string; starts_at: string;
-  membership_id: string | null; specialization?: string;
+  membership_id: string | null; specialization?: string; city?: string;
 };
 type Visit = Slot & {
   status: "Booked" | "Completed" | "Cancelled" | "Rescheduled";
@@ -60,7 +60,8 @@ function Booking({ slots, intent, change, reset, busy }: {
   const [doctor, setDoctor] = useState("");
   const [date, setDate] = useState("");
   const [chosen, setChosen] = useState("");
-  const matching = slots.filter(s => (!visit || practice(s) === practice(visit)) &&
+  const [search,filter]=useState("");
+  const matching = slots.filter(s => search.toLowerCase().trim().split(/\s+/).every(w=>[s.doctor,s.clinic,s.city,s.specialization].join(" ").toLowerCase().includes(w)) && (!visit || practice(s) === practice(visit)) &&
     (!follow?.doctor_id || s.doctor_id === follow.doctor_id));
   const doctors = Array.from(new Map(matching.map(s => [practice(s), s])).values());
   const selected = doctors.find(s => practice(s) === doctor) ?? doctors[0];
@@ -81,6 +82,11 @@ function Booking({ slots, intent, change, reset, busy }: {
       <h2><CalendarPlus size={20} />{visit ? "Reschedule visit" : follow ? "Book follow-up" : "Book a visit"}</h2>
       {visit && <p>Current visit · {when(visit.starts_at)}</p>}
       {follow && <p>Follow-up due · {when(follow.due_at)}</p>}
+      {!visit && <label>Find a doctor
+        <input type="search" placeholder="Name, specialty, city or clinic" value={search}
+          onChange={e=>{filter(e.target.value);setChosen("");setDate("");setDoctor("");}}/>
+        <small>{doctors.length} matching practices with availability</small>
+      </label>}
       {selected ? (
         <>
           <label>Doctor and clinic
@@ -110,7 +116,7 @@ function Booking({ slots, intent, change, reset, busy }: {
             {visit ? "Confirm new time" : "Confirm booking"}
           </button>
         </>
-      ) : <p>{visit || follow?.doctor_id ? "This doctor has no other available times." :
+      ) : <p>{search ? "No matches. Try a different name, specialty or city." : visit || follow?.doctor_id ? "This doctor has no other available times." :
         "No times are available yet. Verified doctors publish their availability here."}</p>}
       {(visit || follow) && <button className="textbtn" onClick={reset}>Back to all slots</button>}
     </section>

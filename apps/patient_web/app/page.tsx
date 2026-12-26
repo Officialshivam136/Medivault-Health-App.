@@ -1,5 +1,8 @@
 "use client";
 import "./appointments.css";
+import { UsersRound, QrCode } from "lucide-react";
+import { DoseTimes, Emergency, Family, Summary } from "./patient-tools";
+import { useLanguage,hindiSections,hindiDescriptions } from "./language";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import {
@@ -23,6 +26,7 @@ type Med = {
   frequency: string;
   start_date: string;
   active: boolean;
+  reminder_times?: string[];
   source: string;
 };
 import {
@@ -86,6 +90,7 @@ import { NotificationCentre } from "./notification-centre";
 const patientIcons = [LayoutGrid, FolderClosed, Pill, CalendarDays, ShieldCheck, Settings2];
 export default function Live() {
   const hydrated = useHydrated();
+  const {hi,t,toggle}=useLanguage();
   const [me, user] = useState<Account | null>(null),
     [register, signup] = useState(false),
     [showPassword, setShowPassword] = useState(false),
@@ -304,6 +309,7 @@ export default function Live() {
             {m.frequency} · Started {m.start_date} ·{" "}
             {m.active ? "Current" : "Previous"} · {m.source}
           </p>
+          {editable && m.active && <DoseTimes id={m.id} times={m.reminder_times||[]} refresh={refresh} />}
           {editable && (
             <button
               disabled={busy}
@@ -337,6 +343,7 @@ export default function Live() {
             {r.category} · {r.provider} · {r.source}
           </p>
           <p>{r.note}</p>
+          {me?.role==="patient"&&["Lab report","Imaging","Discharge summary"].includes(r.category)&&<Summary id={r.id}/>}
           {r.clinical && <ClinicalSummary value={r.clinical} />}
           {r.clinical && (
             <RecordVersions
@@ -389,7 +396,7 @@ export default function Live() {
                     onClick={() => go(s)}
                   >
                     <Icon size={16} />
-                    {s === "Appointments" ? <><span className="long-visit-label">Appointments</span><span className="short-visit-label">Visits</span></> : s}
+                    {hi ? hindiSections[s] : s === "Appointments" ? <><span className="long-visit-label">Appointments</span><span className="short-visit-label">Visits</span></> : s}
                     {s === "Sharing" && pending.length > 0 && (
                       <small aria-hidden="true">{pending.length}</small>
                     )}
@@ -417,7 +424,7 @@ export default function Live() {
               }
             >
               <LogOut size={15} />
-              Sign out
+              {t("Sign out","लॉग आउट")}
             </button>
           ) : (
             <Link className="textbtn" href="/demo">
@@ -426,15 +433,16 @@ export default function Live() {
           )}
         </div>
       </header>
-      <main>
+      <main lang={hi?"hi":"en"}>
+        {(!me||me.role==="patient")&&<button className="mv-lang" onClick={toggle}>{t("हिन्दी","English")}</button>}
         <div className="crumb">
           {me
             ? me.role === "patient"
-              ? "Patient workspace"
+              ? t("Patient workspace","मरीज़ का खाता")
               : me.role === "admin"
                 ? "Administration"
                 : "Clinician workspace"
-            : "Patient & clinician access"}
+            : t("Patient & clinician access","मरीज़ व डॉक्टर लॉगिन")}
         </div>
         <div className="titlebar">
           <div>
@@ -445,11 +453,11 @@ export default function Live() {
                   : me.role === "doctor" && !me.verified
                     ? "Doctor application"
                     : me.role === "patient"
-                      ? patientTitles[section]
+                      ? hi ? hindiSections[section] : patientTitles[section]
                       : section === "Appointments" ? "Appointments" : "Health workspace"
                 : register
-                  ? "Create your patient account"
-                  : "Welcome to MediVault"}
+                  ? t("Create your patient account","मरीज़ खाता बनाएँ")
+                  : t("Welcome to MediVault","MediVault में आपका स्वागत है")}
             </h1>
             <p>
               {me
@@ -458,14 +466,14 @@ export default function Live() {
                   : me.role === "doctor" && !me.verified
                     ? "Track your professional registration review."
                     : me.role === "patient"
-                      ? patientDescriptions[section]
+                      ? hi ? hindiDescriptions[section] : patientDescriptions[section]
                       : "Manage medical records and care permissions."
-                : "Your medical history, in one place."}
+                : t("Your medical history, in one place.","आपका स्वास्थ्य इतिहास एक जगह।")}
             </p>
           </div>
           {me?.role === "patient" && section === "Overview" && (
             <button className="textbtn" onClick={() => { updateNotices(n => n + 1); void run(refresh); }}>
-              Refresh dashboard
+              {t("Refresh dashboard","ताज़ा करें")}
             </button>
           )}
         </div>
@@ -478,23 +486,23 @@ export default function Live() {
           <div className="herogrid authgrid" data-mode={register ? "register" : "login"}>
             <section className="panel profile">
               <div className="panelhead">
-                <h2>{register ? "Patient registration" : "Sign in"}</h2>
+                <h2>{register ? t("Patient registration","मरीज़ पंजीकरण") : t("Sign in","लॉगिन")}</h2>
               </div>
               <form method="post" onSubmit={submit}>
                 {register && (
                   <label>
-                    Full name
+                    {t("Full name","पूरा नाम")}
                     <input name="name" required maxLength={200} />
                   </label>
                 )}
                 {register && emailRequired && (
                   <label>
-                    Email address
+                    {t("Email address","ईमेल पता")}
                     <input name="email" type="email" autoComplete="email" required maxLength={254} readOnly={emailSent} />
                   </label>
                 )}
                 <label>
-                  Mobile number
+                  {t("Mobile number","मोबाइल नंबर")}
                   <input
                     name="phone"
                     type="tel"
@@ -504,7 +512,7 @@ export default function Live() {
                   />
                 </label>
                 <label>
-                  Password
+                  {t("Password","पासवर्ड")}
                   <input
                     name="password"
                     type={showPassword ? "text" : "password"}
@@ -518,17 +526,17 @@ export default function Live() {
                 </label>
                 <label className="auth-show-password">
                   <input type="checkbox" checked={showPassword} onChange={(e) => setShowPassword(e.target.checked)} />
-                  Show password
+                  {t("Show password","पासवर्ड दिखाएँ")}
                 </label>
                 {register && (
                   <label>
-                    Confirm password
+                    {t("Confirm password","पासवर्ड दोहराएँ")}
                     <input name="confirm_password" type={showPassword ? "text" : "password"} autoComplete="new-password" minLength={10} maxLength={128} required />
                   </label>
                 )}
                 {register && emailSent && (
                   <label>
-                    Email verification code
+                    {t("Email verification code","ईमेल सत्यापन कोड")}
                     <input name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required />
                   </label>
                 )}
@@ -547,7 +555,7 @@ export default function Live() {
                   </details>
                 )}
                 <button disabled={busy || !hydrated} className="primary">
-                  {register ? emailRequired && !emailSent ? "Send verification code" : "Create account" : "Sign in"}
+                  {register ? emailRequired && !emailSent ? t("Send verification code","कोड भेजें") : t("Create account","खाता बनाएँ") : t("Sign in","लॉगिन")}
                 </button>
                 <button
                   type="button"
@@ -559,15 +567,15 @@ export default function Live() {
                   }}
                 >
                   {register
-                    ? "Already registered? Sign in"
-                    : "New patient? Create an account"}
+                    ? t("Already registered? Sign in","पहले से खाता है? लॉगिन करें")
+                    : t("New patient? Create an account","नए मरीज़? खाता बनाएँ")}
                 </button>
                 <Link className="textbtn" href="/apply">
-                  Apply as a doctor
+                  {t("Apply as a doctor","डॉक्टर के रूप में आवेदन करें")}
                 </Link>
                 {!register && (
                   <Link className="textbtn" href="/reset-password">
-                    Forgot password?
+                    {t("Forgot password?","पासवर्ड भूल गए?")}
                   </Link>
                 )}
               </form>
@@ -621,8 +629,12 @@ export default function Live() {
             {me.role === "patient" && section === "Overview" && (
               <>
                 <div className="overview-actions">
+                  <div className="mv-tools">
+                    <button className="secondary" onClick={()=>go("Family")}><UsersRound size={16}/>{t("Family","परिवार")}</button>
+                    <button className="secondary" onClick={()=>go("Emergency")}><QrCode size={16}/>{t("Emergency QR","आपातकालीन QR")}</button>
+                  </div>
                   <button className="secondary" onClick={() => go("Appointments")}>
-                    <CalendarDays size={16} /> Book a visit
+                    <CalendarDays size={16} /> {t("Book a visit","अपॉइंटमेंट लें")}
                   </button>
                   <button
                     className="primary"
@@ -631,7 +643,7 @@ export default function Live() {
                       show(true);
                     }}
                   >
-                    <Plus size={16} /> Add record
+                    <Plus size={16} /> {t("Add record","रिकॉर्ड जोड़ें")}
                   </button>
                 </div>
                 <VisitPreview key={noticeVersion} open={() => go("Appointments")} />
@@ -647,6 +659,8 @@ export default function Live() {
                 />
               </>
             )}
+            {me.role==="patient" && section==="Family" && <Family/>}
+            {me.role==="patient" && section==="Emergency" && profile && <Emergency profile={profile}/>}
             {me.role === "patient" && section === "Profile" && profile && (
               <>
                 <PatientProfileForm
@@ -855,7 +869,7 @@ export default function Live() {
               </section>
             )}
             {section === "Overview" ||
-            section === "Profile" ? null : section === "Appointments" ? (
+            ["Profile","Family","Emergency"].includes(section) ? null : section === "Appointments" ? (
               <Appointments key={scheduleVersion} doctor={me.role === "doctor"} memberships={memberships}
                 changed={() => updateNotices(n => n + 1)}
                 requestAccess={(health, membership) => {

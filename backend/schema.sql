@@ -259,3 +259,44 @@ CREATE TABLE IF NOT EXISTS push_deliveries (
 );
 CREATE INDEX IF NOT EXISTS push_candidates ON notifications(available_at,recipient)
  WHERE read_at IS NULL AND retired_at IS NULL;
+
+ALTER TABLE medications ADD COLUMN IF NOT EXISTS reminder_times text[] NOT NULL DEFAULT '{}';
+ALTER TABLE notifications ADD COLUMN IF NOT EXISTS medication_id uuid REFERENCES medications;
+CREATE UNIQUE INDEX IF NOT EXISTS dose_notification ON notifications(medication_id,available_at)
+ WHERE retired_at IS NULL AND medication_id IS NOT NULL;
+DO $$ BEGIN
+ IF NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='notifications'::regclass AND conname='notification_destination') THEN
+ ALTER TABLE notifications DROP CONSTRAINT IF EXISTS notifications_target_check;
+ ALTER TABLE notifications ADD CONSTRAINT notification_destination CHECK(target IN ('Appointments','Sharing','Records','Medications','Family'));
+ END IF;
+END $$;
+
+CREATE TABLE IF NOT EXISTS family_profiles (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ caregiver uuid NOT NULL REFERENCES accounts,
+ patient uuid REFERENCES accounts,
+ nickname text,
+ relationship text NOT NULL,
+ status text NOT NULL CHECK(status IN ('Managed','Pending','Approved','Closed')),
+ created_at timestamptz NOT NULL DEFAULT now(),
+ expires_at timestamptz,
+ CHECK(patient IS DISTINCT FROM caregiver),
+ CHECK((patient IS NULL AND nickname IS NOT NULL AND status IN ('Managed','Closed')) OR
+       (patient IS NOT NULL AND nickname IS NULL AND status<>'Managed'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS family_link ON family_profiles(caregiver,patient)
+ WHERE patient IS NOT NULL AND status IN ('Pending','Approved');
+CREATE INDEX IF NOT EXISTS family_patient ON family_profiles(patient);
+CREATE TABLE IF NOT EXISTS family_notes (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ profile uuid NOT NULL REFERENCES family_profiles,
+ kind text NOT NULL CHECK(kind IN ('Report','Medication','Visit')),
+ title text NOT NULL, note text NOT NULL, recorded_on date NOT NULL
+);
+CREATE TABLE IF NOT EXISTS emergency_cards (
+ patient uuid PRIMARY KEY REFERENCES accounts,
+ digest text UNIQUE NOT NULL,
+ snapshot jsonb NOT NULL,
+ expires_at timestamptz NOT NULL,
+ views integer NOT NULL DEFAULT 0
+);

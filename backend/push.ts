@@ -121,11 +121,11 @@ export function fcmTransport(project:string, request = fetch,
 const eligible = `
   d.project=$1 and d.refreshed_at>now()-interval '90 days' and a.role='patient'
   and n.kind in ('Appointment booked','Appointment rescheduled','Appointment cancelled',
-    'Appointment reminder','Visit completed','Follow-up recommended','Follow-up reminder','Access requested')
+    'Appointment reminder','Visit completed','Follow-up recommended','Follow-up reminder','Access requested','Medicine reminder')
   and n.read_at is null and n.retired_at is null and n.available_at<=now()
   and n.available_at>=d.enrolled_at and n.available_at>now()-interval '24 hours'
   and (n.expires_at is null or n.expires_at>now())
-  and (n.reminder_for is null or a.reminders_enabled)
+  and ((n.reminder_for is null and n.medication_id is null) or a.reminders_enabled)
   and (n.kind<>'Access requested' or exists (
     select 1 from grants g left join organization_memberships m on m.id=g.membership_id
     where g.id=n.grant_id and g.patient=n.recipient and g.status='Pending'

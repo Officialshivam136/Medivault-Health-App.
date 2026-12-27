@@ -1,0 +1,24 @@
+# Host-side installer test only. Bind the disposable TLS fixture on loopback.
+services:
+  db:
+    ports: ["127.0.0.1::5432"]
+  # Drop the test overlay's parent /certs mounts and exercise the real CA bindings.
+  api:
+    environment:
+      CLAMD_HOST: scanner
+    volumes: !override ["${MV_PRIVATE_DIR:?}/root.pem:/certs/root.pem:ro"]
+  migrate:
+    volumes: !override ["${MV_PRIVATE_DIR:?}/root.pem:/certs/root.pem:ro"]
+  backup:
+    volumes: !override
+      - "${MV_PRIVATE_DIR:?}/root.pem:/certs/root.pem:ro"
+      - backups:/backups
+  scanner: !override
+    image: node:24-bookworm-slim
+    user: node
+    volumes: ["./ops/test/storage.mjs:/storage.mjs:ro"]
+    command: ["node","/storage.mjs"]
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:8080').catch(()=>process.exit(1))"]
+      interval: 3s
+      retries: 10

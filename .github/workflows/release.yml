@@ -62,7 +62,17 @@ jobs:
         with: {persist-credentials: false}
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with: {node-version: 24}
-      - run: npm run verify:docker
+      - name: Validate the Mumbai stack locally without AWS credentials
+        run: |
+          python3 -m venv "$RUNNER_TEMP/mv-check"
+          source "$RUNNER_TEMP/mv-check/bin/activate"
+          pip install cfn-lint==1.64.0 psycopg2-binary==2.9.13
+          python ops/aws/prepare.py
+          cfn-lint -r ap-south-1 -t ops/aws/build/mumbai.yaml
+          python ops/aws/test_host.py
+          for file in ops/aws/*.sh ops/release.sh; do bash -n "$file"; done
+          echo "MV_CHECK_PYTHON=$VIRTUAL_ENV/bin/python" >> "$GITHUB_ENV"
+      - run: npm run verify:docker -- --aws
       - name: Save tested images for release
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         run: docker save medivault-api:local medivault-web:local medivault-backup:local | gzip -1 > images.tar.gz
@@ -112,7 +122,7 @@ jobs:
 
   deploy:
     needs: publish
-    if: vars.MV_DEPLOY_ENABLED == 'true'
+    if: vars.MV_DEPLOY_ENABLED == 'true' && (vars.MV_DEPLOY_TARGET == '' || vars.MV_DEPLOY_TARGET == 'ssh')
     runs-on: ubuntu-24.04
     environment: production
     timeout-minutes: 20
@@ -137,3 +147,30 @@ jobs:
           [[ "$HOST" =~ ^[a-z_][a-z0-9_-]*@[a-zA-Z0-9.-]+$ ]]
           printf 'MV_API_IMAGE=%s\nMV_WEB_IMAGE=%s\nMV_BACKUP_IMAGE=%s\n' "$MV_API_IMAGE" "$MV_WEB_IMAGE" "$MV_BACKUP_IMAGE" > release.env
           tar -cf - compose.yaml ops/Caddyfile ops/release.sh release.env | ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$HOST" "set -eu; cd /opt/medivault; mkdir -p releases/$GITHUB_RUN_ID; cd releases/$GITHUB_RUN_ID; tar -xf -; sh ops/release.sh"
+
+  deploy-aws:
+    needs: publish
+    if: vars.MV_DEPLOY_ENABLED == 'true' && vars.MV_DEPLOY_TARGET == 'aws'
+    runs-on: ubuntu-24.04
+    environment: production
+    timeout-minutes: 20
+    concurrency: medivault-production
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with: {persist-credentials: false}
+      - uses: aws-actions/configure-aws-credentials@56679e1868ea189f7c467cc2e6a5aa126e4a9ec4 # v6
+        with:
+          aws-region: ap-south-1
+          role-to-assume: ${{ vars.MV_AWS_ROLE_ARN }}
+          role-session-name: medivault-${{ github.run_id }}
+      - name: Request and verify the digest-only SSM release
+        env:
+          MV_AWS_INSTANCE: ${{ vars.MV_AWS_INSTANCE }}
+          MV_AWS_DOCUMENT: ${{ vars.MV_AWS_DOCUMENT }}
+          MV_API_IMAGE: ${{ needs.publish.outputs.api }}
+          MV_WEB_IMAGE: ${{ needs.publish.outputs.web }}
+          MV_BACKUP_IMAGE: ${{ needs.publish.outputs.backup }}
+        run: bash ops/aws/dispatch.sh

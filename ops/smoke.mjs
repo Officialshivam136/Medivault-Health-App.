@@ -10,6 +10,7 @@ const id = "mvcheck" + randomBytes(5).toString("hex");
 const dir = mkdtempSync(resolve("ops/private-test-"));
 const key = () => randomBytes(32).toString("hex");
 const pass = key(),
+  migrationPassword = key(),
   smtpPassword = key(),
   apiPassword = key(),
   backupPassword = key();
@@ -26,6 +27,8 @@ const env = {
   MV_BACKUP_IMAGE: "medivault-backup:local",
 };
 const compose = ["compose", "-p", id, "-f", "compose.yaml", "-f", "ops/test/compose.yaml"];
+const aws = process.argv.includes("--aws");
+if (aws) compose.push("-f", "ops/aws/compose.yaml", "-f", "ops/test/aws.yaml");
 function docker(args, input, expectFailure = false) {
   const r = spawnSync("docker", args, { env, windowsHide: true, input, encoding: "utf8", maxBuffer: 8e6 });
   if (r.error) throw r.error;
@@ -38,7 +41,9 @@ function docker(args, input, expectFailure = false) {
       "Docker " +
         args.slice(0, 2).join(" ") +
         " failed\n" +
-        r.stderr.slice(-1100).replaceAll(pass, "[redacted]").replaceAll(apiPassword, "[redacted]"),
+        [pass, apiPassword, migrationPassword, backupPassword, smtpPassword].reduce(
+          (message, secret) => message.replaceAll(secret, "[redacted]"), r.stderr.slice(-1100),
+        ),
     );
   return r.stdout.trim();
 }
@@ -78,7 +83,7 @@ async function call(path, body, headers = {}) {
 try {
   const url = (user, pwd) =>
     "postgres://" + user + ":" + pwd + "@db/medivault?sslmode=verify-full&sslrootcert=/certs/root.pem";
-  file("migrate.env", "DATABASE_URL=" + url("postgres", pass));
+  file("migrate.env", "DATABASE_URL=" + (aws ? url("mv_migrate", migrationPassword) : url("postgres", pass)));
   file(
     "api.env",
     `DATABASE_URL=${url("mv_runtime", apiPassword)}
@@ -113,15 +118,41 @@ PGSSLROOTCERT=/certs/root.pem
 BACKUP_RECIPIENT=${recipient}`,
   );
   dc("up", "-d", "--no-build", "--wait", "db");
+  if (aws) {
+    console.log("Testing first-time Mumbai role provisioning over local TLS");
+    file("root.pem", dc("exec", "-T", "db", "cat", "/certs/root.pem") + "\n", 0o644);
+    const port = dc("port", "db", "5432").match(/^127\.0\.0\.1:(\d+)$/)?.[1];
+    assert.ok(port);
+    const result = spawnSync(process.env.MV_CHECK_PYTHON || "python3", ["ops/test/roles.py"], {
+      windowsHide: true, encoding: "utf8", timeout: 30000,
+      input: JSON.stringify({
+        root: dir, recipient, port, password: pass,
+        roles: { mv_migrate: migrationPassword, mv_runtime: apiPassword, mv_backup: backupPassword },
+      }),
+    });
+    if (result.error) throw result.error;
+    assert.equal(result.status, 0, result.stderr.slice(-600));
+    dc("run", "--rm", "--no-deps", "preflight");
+    dc("run", "--rm", "--no-deps", "backup", "backup");
+  }
   dc("run", "--rm", "--no-deps", "migrate");
   const password = key(),
     hash = scryptSync(password, "fixture", 64).toString("hex");
-  sql(`create role mv_runtime login password '${apiPassword}';
-    create role mv_backup login password '${backupPassword}';
-    insert into accounts(name,phone,password) values ('Synthetic patient','9000000000','fixture:${hash}');
+  if (!aws) sql(`create role mv_runtime login password '${apiPassword}';
+    create role mv_backup login password '${backupPassword}';`);
+  sql(`insert into accounts(name,phone,password) values ('Synthetic patient','9000000000','fixture:${hash}');
     create database restore_check;`);
   dc("run", "--rm", "--no-deps", "migrate", "node", "dist/permissions.js");
+  if (aws) {
+    assert.equal(sql(`select pg_get_userbyid(relowner) from pg_class where oid='accounts'::regclass;`), "mv_migrate");
+    assert.equal(sql(`select has_schema_privilege('mv_runtime','public','create'),
+      has_table_privilege('mv_runtime','audit','delete'),
+      has_table_privilege('mv_backup','accounts','update'),
+      has_table_privilege('mv_backup','accounts','select');`), "f|f|f|t");
+  }
   dc("up", "-d", "--no-build", "--wait", "--wait-timeout", "140");
+  // A subsequent release must be able to preflight while the active API holds its reserved IP.
+  dc("run", "--rm", "--no-deps", "preflight");
   console.log("Checking HTTPS, restricted database role, secure sessions and origin validation");
   for (let i = 0; i < 20; i++) {
     try {
@@ -164,8 +195,9 @@ BACKUP_RECIPIENT=${recipient}`,
   for (const value of [password, cookie, "9000000000", "Synthetic patient",email,verified.verification_token]) assert.ok(!logs.includes(value));
   assert.ok(logs.includes('"event":"http"'));
   console.log("Restoring encrypted database snapshot and rejecting overwrite and corruption");
-  const archive = dc("exec", "-T", "backup", "sh", "-c", "ls /backups/*.dump.age | head -1").split("/").pop();
+  const archive = dc("exec", "-T", "backup", "sh", "-c", "ls -t /backups/*.dump.age | head -1").split("/").pop();
   assert.match(archive, /^medivault-[\w.-]+\.dump\.age$/);
+  assert.equal(dc("exec", "-T", "backup", "head", "-n", "1", "/backups/" + archive), "age-encryption.org/v1");
   const restore = (name, target, fail = false) =>
     docker(
       [

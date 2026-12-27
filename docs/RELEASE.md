@@ -34,9 +34,15 @@ The Docker test creates a unique Compose project on loopback ports 3080 and 3443
 
 ## Releases
 
+For an AWS host, use the [Mumbai guide](AWS.md) to prepare and test a stack locally. That path uses a restricted Systems Manager command with temporary GitHub OIDC credentials. Skip the SSH setup below. Leave `MV_DEPLOY_ENABLED=false` through preparation.
+
 The [Actions workflow](../.github/workflows/release.yml) checks pull requests, pushes to main, and version tags. A manual workflow dispatch runs validation only. After all jobs pass on a pushed `v*` tag, the workflow publishes the three tested Linux x86-64 images to GHCR under the owner namespace and records their digest references. No repository deployment secret is required to validate changes.
 
-Before enabling deployments, protect main and version tags, restrict the GitHub `production` environment to protected release tags, and configure required reviewers where supported. Use a dedicated deployment account on the host with permission to run Docker, write to `/opt/medivault/releases` and read `/opt/medivault/private`. Docker access is privileged. Configure read-only GHCR credentials there for private packages. Set environment secrets `MV_SSH_TARGET` (user@hostname), `MV_SSH_KEY` (dedicated Ed25519 private key) and `MV_KNOWN_HOSTS` (independently verified host key entry). Finally set the repository variable `MV_DEPLOY_ENABLED=true`. Leave it unset for build and publish only. See [GitHub deployment environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments).
+Before enabling deployments, protect main and version tags, restrict the GitHub `production` environment to protected release tags, and configure required reviewers where supported. See [GitHub deployment environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments).
+
+### SSH deployment
+
+Set `MV_DEPLOY_TARGET=ssh` for this route. An unset target preserves the original SSH behavior. Use a dedicated deployment account on the host with permission to run Docker, write to `/opt/medivault/releases` and read `/opt/medivault/private`. Docker access is privileged. Configure read-only GHCR credentials there for private packages. Set environment secrets `MV_SSH_TARGET` (user@hostname), `MV_SSH_KEY` (dedicated Ed25519 private key) and `MV_KNOWN_HOSTS` (independently verified host key entry). Finally set the repository variable `MV_DEPLOY_ENABLED=true`. Leave it unset for build and publish only.
 
 The deployment job transfers the Compose manifest, Caddy configuration, digest file and [release script](../ops/release.sh). On the host, the script validates configuration, takes an encrypted backup, runs migrations and role grants, starts the services and checks HTTPS. The edge needs inbound TCP 80 and 443 and a public DNS record. Only the edge publishes ports. Do not publish the API directly. It trusts one hop and Caddy replaces forwarded client addresses. If another proxy sits in front, review client IP handling first.
 

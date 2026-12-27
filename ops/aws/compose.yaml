@@ -1,0 +1,47 @@
+# Loaded after the base manifest, only on the Mumbai host.
+x-ca: &ca
+  type: bind
+  source: ${MV_PRIVATE_DIR:?}/root.pem
+  target: /certs/root.pem
+  read_only: true
+  bind: {create_host_path: false}
+
+services:
+  api:
+    volumes: [*ca]
+    depends_on:
+      scanner: {condition: service_healthy}
+    networks:
+      default:
+        ipv4_address: 172.29.61.10
+    environment:
+      AWS_EC2_METADATA_V1_DISABLED: "true"
+  migrate:
+    volumes: [*ca]
+  backup:
+    volumes: [*ca]
+  scanner:
+    image: clamav/clamav:stable
+    restart: unless-stopped
+    volumes:
+      - signatures:/var/lib/clamav
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: local
+      options: {max-size: 10m, max-file: "3"}
+    healthcheck:
+      test: ["CMD-SHELL", "clamdscan --ping=1"]
+      start_period: 5m
+      interval: 15s
+      timeout: 10s
+      retries: 4
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.29.61.0/24
+          ip_range: 172.29.61.128/25
+
+volumes:
+  signatures:

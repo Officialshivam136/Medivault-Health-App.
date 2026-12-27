@@ -11,7 +11,25 @@ x-restricted: &restricted
     driver: local
     options: {max-size: 10m, max-file: "3"}
 
+x-api: &api
+  <<: *restricted
+  image: ${MV_API_IMAGE:-medivault-api:local}
+  env_file: ["${MV_PRIVATE_DIR:-./ops/private}/api.env"]
+  environment:
+    NODE_ENV: production
+    HOST: 0.0.0.0
+    PORT: "43189"
+    PUBLIC_WEB_ORIGIN: https://${MV_DOMAIN:?Specify the public hostname}
+    TRUST_PROXY_HOPS: "1"
+
 services:
+  preflight:
+    <<: *api
+    profiles: [tools]
+    network_mode: none
+    command: ["node", "dist/preflight.js"]
+    healthcheck: {disable: true}
+    restart: "no"
   migrate:
     <<: *restricted
     image: ${MV_API_IMAGE:-medivault-api:local}
@@ -23,16 +41,8 @@ services:
     healthcheck: {disable: true}
     restart: "no"
   api:
-    <<: *restricted
-    image: ${MV_API_IMAGE:-medivault-api:local}
+    <<: *api
     build: ./backend
-    env_file: ["${MV_PRIVATE_DIR:-./ops/private}/api.env"]
-    environment:
-      NODE_ENV: production
-      HOST: 0.0.0.0
-      PORT: "43189"
-      PUBLIC_WEB_ORIGIN: https://${MV_DOMAIN:?Specify the public hostname}
-      TRUST_PROXY_HOPS: "1"
     depends_on:
       migrate: {condition: service_completed_successfully}
     restart: unless-stopped

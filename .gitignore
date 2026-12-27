@@ -14,6 +14,8 @@ backend/dist/
 ops/private/
 release.env
 ops/private-test-*/
+ops/aws/__pycache__/
+ops/aws/build/
 backups/
 *.log
 

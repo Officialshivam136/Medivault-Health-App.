@@ -159,7 +159,8 @@ The web and Flutter inboxes work without Firebase. On a configured Android or iO
 | [`docs/OPERATIONS.md`](docs/OPERATIONS.md) | Account provisioning, document recovery, clinic billing, and GST setup |
 | [`docs/PUSH.md`](docs/PUSH.md) | Background delivery, local testing, Firebase, and APNs |
 | [`docs/RELEASE.md`](docs/RELEASE.md) | Host configuration, protected releases, backup rotation and recovery drills |
-| [`ops/`](ops) | Caddy HTTPS configuration, encrypted PostgreSQL backups, deployment script and Docker test fixtures |
+| [`docs/AWS.md`](docs/AWS.md) | Mumbai infrastructure, local rehearsal, release permissions and recovery |
+| [`ops/`](ops) | Caddy HTTPS, encrypted PostgreSQL backups, Docker tests and an optional AWS Mumbai deployment |
 | [`.github/workflows/release.yml`](.github/workflows/release.yml) | Continuous integration, image publishing and optional production deployment |
 
 ## Verify locally
@@ -171,6 +172,9 @@ For an isolated run, install dependencies as described above. Use Node 24, Flutt
 | `npm run verify` | Fresh PostgreSQL, migrations, NestJS, backend tests, production Next.js build and Playwright including simulated billing, refunds and GST |
 | `npm run verify:mobile` | Flutter patient and doctor workflows, care tools and simulated push against an isolated backend |
 | `npm run verify:docker` | HTTPS reverse proxy, production containers, database TLS, separate roles, email challenge replay, session controls, encrypted backup and restore |
+| `npm run verify:docker -- --aws` | Adds the Mumbai Compose configuration, first-time PostgreSQL role setup and a repeat preflight while the API stays online |
+
+For the AWS rehearsal, follow the [Python and Docker setup](docs/AWS.md#local-rehearsal) first. It runs against disposable local services with synthetic data. No AWS account or domain is needed.
 
 Install Chromium with `npx playwright install chromium` or set `PLAYWRIGHT_CHANNEL=chrome` if Chrome is already installed. See the [release and recovery guide](docs/RELEASE.md) for ports, test fixtures and recovery instructions.
 
@@ -235,11 +239,15 @@ Copy-Item build/app/outputs/flutter-apk/app-debug.apk build/medivault-doctor-deb
 
 Follow [GitHub Actions](https://github.com/Officialshivam136/Medivault-Health-App./actions/workflows/release.yml) for the latest results. The [release guide](docs/RELEASE.md) covers environment protection, private configuration, monitoring, rollback and encrypted database recovery.
 
+**AWS deployment is disabled.** Pushes to `main` run validation only. Keep the repository variable `MV_DEPLOY_ENABLED=false` during development. The [Mumbai template](ops/aws/mumbai.yaml) also defaults to `PublicIngress=off` and `EnableReleases=off`.
+
+The [AWS Mumbai guide](docs/AWS.md) covers the Docker host, private RDS PostgreSQL instance and separate S3 buckets for documents and encrypted backups. A green validation run checks the configuration and local workflows. Live IAM permissions, alert delivery, DNS and recovery still need staging verification.
+
 | Trigger | What runs |
 | --- | --- |
-| Pull request, push to `main`, or manual validation | Three checks cover the web and API, Flutter, and Docker HTTPS with database recovery. |
+| Pull request, push to `main`, or manual validation | Three jobs cover the web and API, Flutter, and Docker HTTPS with AWS template checks and database recovery. |
 | Push of a `v*` tag | After all checks pass, GitHub publishes the tested web, API and backup images to GHCR. |
-| Protected production deployment | Requires a version release, a provisioned host, deployment secrets and `MV_DEPLOY_ENABLED=true`. |
+| Protected production deployment | Requires a version release, a provisioned host and `MV_DEPLOY_ENABLED=true`. Select `MV_DEPLOY_TARGET=aws` for GitHub OIDC and Systems Manager, or `ssh` for the SSH deployment. |
 
 Production uses a separate migration owner, restricted runtime and backup accounts, and verified TLS for PostgreSQL. The backup worker encrypts a daily snapshot using an age public key. Store the recovery identity separately and arrange off-host copies of the snapshots and the [document archive](docs/OPERATIONS.md#migration-and-recovery).
 

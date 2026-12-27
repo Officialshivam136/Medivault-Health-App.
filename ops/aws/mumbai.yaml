@@ -1,0 +1,410 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: MediVault Mumbai application host, private PostgreSQL, documents, recovery and restricted release role
+
+Parameters:
+  HostImage:
+    Type: AWS::EC2::Image::Id
+    Description: Pin a reviewed Canonical Ubuntu Server 24.04 LTS amd64 AMI in Mumbai.
+  PublicIngress:
+    Type: String
+    Default: 'off'
+    AllowedValues: ['off', 'on']
+    Description: Keep off until the hostname resolves and credentials have been provisioned.
+  EnableReleases:
+    Type: String
+    Default: 'off'
+    AllowedValues: ['off', 'on']
+    Description: Only enable after protecting the production environment and release tags.
+  ExistingGitHubProvider:
+    Type: String
+    Default: ''
+    AllowedPattern: '^$|^arn:aws:iam::[0-9]{12}:oidc-provider/token.actions.githubusercontent.com$'
+    Description: Set the provider ARN if this account already trusts GitHub OIDC.
+  DatabaseMultiAZ:
+    Type: String
+    Default: 'true'
+    AllowedValues: ['true', 'false']
+  AlertEmail:
+    Type: String
+    AllowedPattern: '^[^ @]+@[^ @]+[.][^ @]+$'
+    Description: Monitored operations address. Confirm the SNS subscription before accepting traffic.
+
+Rules:
+  MumbaiOnly:
+    Assertions:
+      - Assert: !Equals [!Ref 'AWS::Region', ap-south-1]
+        AssertDescription: Only deploy in Mumbai.
+
+Conditions:
+  Releases: !Equals [!Ref EnableReleases, 'on']
+  Public: !Equals [!Ref PublicIngress, 'on']
+  NewProvider: !And [!Condition Releases, !Equals [!Ref ExistingGitHubProvider, '']]
+  Standby: !Equals [!Ref DatabaseMultiAZ, 'true']
+
+Resources:
+  Network:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.64.0.0/16
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+  Gateway:
+    Type: AWS::EC2::InternetGateway
+  Attachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties: {VpcId: !Ref Network, InternetGatewayId: !Ref Gateway}
+  HostSubnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Network
+      AvailabilityZone: !Select [0, !GetAZs '']
+      CidrBlock: 10.64.1.0/24
+      MapPublicIpOnLaunch: true
+  PrivateA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Network
+      AvailabilityZone: !Select [0, !GetAZs '']
+      CidrBlock: 10.64.2.0/24
+      MapPublicIpOnLaunch: false
+  PrivateB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Network
+      AvailabilityZone: !Select [1, !GetAZs '']
+      CidrBlock: 10.64.3.0/24
+      MapPublicIpOnLaunch: false
+  HostRoutes:
+    Type: AWS::EC2::RouteTable
+    Properties: {VpcId: !Ref Network}
+  Outbound:
+    Type: AWS::EC2::Route
+    DependsOn: Attachment
+    Properties: {RouteTableId: !Ref HostRoutes, DestinationCidrBlock: 0.0.0.0/0, GatewayId: !Ref Gateway}
+  HostRouting:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: {SubnetId: !Ref HostSubnet, RouteTableId: !Ref HostRoutes}
+  EdgeGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      VpcId: !Ref Network
+      GroupDescription: MediVault HTTPS edge. No public SSH or direct application access.
+  Http:
+    Type: AWS::EC2::SecurityGroupIngress
+    Condition: Public
+    Properties: {GroupId: !Ref EdgeGroup, IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0}
+  Https:
+    Type: AWS::EC2::SecurityGroupIngress
+    Condition: Public
+    Properties: {GroupId: !Ref EdgeGroup, IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0}
+  DatabaseGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      VpcId: !Ref Network
+      GroupDescription: PostgreSQL from MediVault host only
+      SecurityGroupIngress:
+        - {SourceSecurityGroupId: !Ref EdgeGroup, IpProtocol: tcp, FromPort: 5432, ToPort: 5432}
+  DatabaseSubnets:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: Private subnets without an Internet route
+      SubnetIds: [!Ref PrivateA, !Ref PrivateB]
+  DatabaseSettings:
+    Type: AWS::RDS::DBParameterGroup
+    Properties:
+      Description: Require TLS and avoid logging patient statements
+      Family: postgres17
+      Parameters:
+        rds.force_ssl: '1'
+        log_statement: none
+        log_min_error_statement: panic
+        log_parameter_max_length_on_error: '0'
+  Database:
+    Type: AWS::RDS::DBInstance
+    DeletionPolicy: Snapshot
+    UpdateReplacePolicy: Snapshot
+    Properties:
+      Engine: postgres
+      EngineVersion: '17'
+      DBInstanceClass: db.t4g.small
+      DBName: medivault
+      MasterUsername: mv_admin
+      ManageMasterUserPassword: true
+      AllocatedStorage: '30'
+      StorageType: gp3
+      StorageEncrypted: true
+      MultiAZ: !If [Standby, true, false]
+      BackupRetentionPeriod: 14
+      DeletionProtection: true
+      CopyTagsToSnapshot: true
+      AutoMinorVersionUpgrade: true
+      PubliclyAccessible: false
+      VPCSecurityGroups: [!Ref DatabaseGroup]
+      DBSubnetGroupName: !Ref DatabaseSubnets
+      DBParameterGroupName: !Ref DatabaseSettings
+
+  Documents:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      VersioningConfiguration: {Status: Enabled}
+      OwnershipControls:
+        Rules: [{ObjectOwnership: BucketOwnerEnforced}]
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+  DocumentsPolicy:
+    Type: AWS::S3::BucketPolicy
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Bucket: !Ref Documents
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource: [!GetAtt Documents.Arn, !Sub '${Documents.Arn}/*']
+            Condition:
+              Bool: {aws:SecureTransport: 'false'}
+
+  Recovery:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      VersioningConfiguration: {Status: Enabled}
+      OwnershipControls:
+        Rules: [{ObjectOwnership: BucketOwnerEnforced}]
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: {SSEAlgorithm: AES256}
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      LifecycleConfiguration:
+        Rules:
+          - Id: ArchiveRetention
+            Status: Enabled
+            Prefix: postgres/
+            ExpirationInDays: 35
+            NoncurrentVersionExpirationInDays: 7
+            AbortIncompleteMultipartUpload: {DaysAfterInitiation: 1}
+  RecoveryPolicy:
+    Type: AWS::S3::BucketPolicy
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Bucket: !Ref Recovery
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource: [!GetAtt Recovery.Arn, !Sub '${Recovery.Arn}/*']
+            Condition:
+              Bool: {aws:SecureTransport: 'false'}
+
+  HostRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: ec2.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: HostOperations
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - ssm:UpdateInstanceInformation
+                  - ssm:DescribeAssociation
+                  - ssm:ListInstanceAssociations
+                  - ssm:UpdateInstanceAssociationStatus
+                  - ssmmessages:CreateControlChannel
+                  - ssmmessages:CreateDataChannel
+                  - ssmmessages:OpenControlChannel
+                  - ssmmessages:OpenDataChannel
+                Resource: '*'
+              - Effect: Allow
+                Action: [s3:GetBucketPublicAccessBlock, s3:GetBucketVersioning]
+                Resource: !GetAtt Documents.Arn
+              - Effect: Allow
+                Action: [s3:GetObjectVersion, s3:PutObject]
+                Resource: !Sub '${Documents.Arn}/medivault/*'
+              - Effect: Allow
+                Action: [s3:PutObject, s3:AbortMultipartUpload]
+                Resource: !Sub '${Recovery.Arn}/postgres/*'
+              - Effect: Allow
+                Action: cloudwatch:PutMetricData
+                Resource: '*'
+                Condition:
+                  StringEquals: {cloudwatch:namespace: MediVault}
+  Profile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles: [!Ref HostRole]
+  Host:
+    Type: AWS::EC2::Instance
+    DependsOn: [Outbound, HostRouting]
+    Properties:
+      ImageId: !Ref HostImage
+      InstanceType: t3.large
+      IamInstanceProfile: !Ref Profile
+      SubnetId: !Ref HostSubnet
+      SecurityGroupIds: [!Ref EdgeGroup]
+      MetadataOptions:
+        HttpTokens: required
+        HttpPutResponseHopLimit: 2
+        HttpEndpoint: enabled
+      BlockDeviceMappings:
+        - DeviceName: /dev/sda1
+          Ebs: {Encrypted: true, VolumeType: gp3, VolumeSize: 40, DeleteOnTermination: true}
+      Tags:
+        - {Key: Name, Value: !Sub '${AWS::StackName}-app'}
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          set -euo pipefail
+          install -d -m 0700 /opt/medivault
+          cd /opt/medivault
+          cat > context.json <<'JSON'
+          {"database":"${Database.Endpoint.Address}","documents":"${Documents}","recovery":"${Recovery}","stack":"${AWS::StackName}"}
+          JSON
+          printf '%s' '__HOST_BUNDLE__' | base64 -d | tar xzf -
+          bash ops/aws/install.sh
+          printf '%s\n' '__HOST_ID__' > host.id
+  HostAddress:
+    Type: AWS::EC2::EIP
+    DependsOn: Attachment
+    Properties:
+      Domain: vpc
+      InstanceId: !Ref Host
+
+  GitHubProvider:
+    Condition: NewProvider
+    Type: AWS::IAM::OIDCProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+  DeployDocument:
+    Condition: Releases
+    Type: AWS::SSM::Document
+    Properties:
+      DocumentType: Command
+      UpdateMethod: NewVersion
+      Content:
+        schemaVersion: '2.2'
+        description: Release approved MediVault image digests using the installed host files
+        parameters:
+          Api: {type: String, allowedPattern: '^[0-9a-f]{64}$'}
+          Web: {type: String, allowedPattern: '^[0-9a-f]{64}$'}
+          Backup: {type: String, allowedPattern: '^[0-9a-f]{64}$'}
+          HostFiles: {type: String, allowedPattern: '^[0-9a-f]{64}$'}
+        mainSteps:
+          - name: Deploy
+            action: aws:runShellScript
+            inputs:
+              timeoutSeconds: '900'
+              runCommand:
+                - "cd /opt/medivault && grep -Fxq '{{ HostFiles }}' host.id && exec bash ops/aws/deploy.sh '{{ Api }}' '{{ Web }}' '{{ Backup }}'"
+  ReleaseRole:
+    Condition: Releases
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: sts:AssumeRoleWithWebIdentity
+            Principal:
+              Federated: !If [NewProvider, !Ref GitHubProvider, !Ref ExistingGitHubProvider]
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: repo:Officialshivam136@84617575/Medivault-Health-App.@1502974515:environment:production
+      Policies:
+        - PolicyName: SendRelease
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: ssm:SendCommand
+                Resource:
+                  - !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:document/${DeployDocument}'
+                  - !Sub 'arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:instance/${Host}'
+              - Effect: Allow
+                Action: ssm:GetCommandInvocation
+                Resource: '*'
+                Condition:
+                  StringEquals: {aws:RequestedRegion: ap-south-1}
+
+  Alerts:
+    Type: AWS::SNS::Topic
+    Properties:
+      Subscription:
+        - Protocol: email
+          Endpoint: !Ref AlertEmail
+  HostStatus:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      Namespace: AWS/EC2
+      MetricName: StatusCheckFailed
+      Dimensions: [{Name: InstanceId, Value: !Ref Host}]
+      ComparisonOperator: GreaterThanThreshold
+      Threshold: 0
+      Period: 300
+      EvaluationPeriods: 2
+      Statistic: Maximum
+      TreatMissingData: breaching
+      AlarmActions: [!Ref Alerts]
+  DatabaseSpace:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      Namespace: AWS/RDS
+      MetricName: FreeStorageSpace
+      Dimensions: [{Name: DBInstanceIdentifier, Value: !Ref Database}]
+      ComparisonOperator: LessThanThreshold
+      Threshold: 5368709120
+      Period: 300
+      EvaluationPeriods: 2
+      Statistic: Minimum
+      TreatMissingData: breaching
+      AlarmActions: [!Ref Alerts]
+  RecoveryHealth:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      Namespace: MediVault
+      MetricName: BackupAgeHours
+      Dimensions: [{Name: Stack, Value: !Ref 'AWS::StackName'}]
+      ComparisonOperator: GreaterThanThreshold
+      Threshold: 26
+      Period: 3600
+      EvaluationPeriods: 2
+      Statistic: Minimum
+      TreatMissingData: breaching
+      AlarmActions: [!Ref Alerts]
+
+Outputs:
+  Address: {Value: !Ref HostAddress}
+  MVInstance: {Value: !Ref Host}
+  RoleArn: {Condition: Releases, Value: !GetAtt ReleaseRole.Arn}
+  Document: {Condition: Releases, Value: !Ref DeployDocument}
+  DatabaseEndpoint: {Value: !GetAtt Database.Endpoint.Address}
+  MasterSecretArn: {Value: !GetAtt Database.MasterUserSecret.SecretArn}
+  DocumentBucket: {Value: !Ref Documents}
+  BackupBucket: {Value: !Ref Recovery}

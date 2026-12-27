@@ -1,5 +1,6 @@
 "use client";
 import "./appointments.css";
+import { PrivacySettings, DeletionRequests } from "./privacy";
 import { UsersRound, QrCode } from "lucide-react";
 import { DoseTimes, Emergency, Family, Summary } from "./patient-tools";
 import { useLanguage,hindiSections,hindiDescriptions } from "./language";
@@ -599,6 +600,7 @@ export default function Live() {
             <ClinicManagement />
             <SubscriptionManagement />
             <ReviewQueue />
+            <DeletionRequests />
             <AuditSummary />
           </>
         ) : me.role === "doctor" && !me.verified ? (
@@ -689,6 +691,7 @@ export default function Live() {
                     await refresh();
                   }}
                 />
+                <PrivacySettings />
               </>
             )}
             {(me.role === "doctor" ||

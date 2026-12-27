@@ -143,6 +143,20 @@ test("doctor applies, admin rejects and reviews corrected credentials, approved 
     admin.getByRole("heading", { name: "Doctor verification queue" }),
   ).toBeVisible();
   expect((await admin.request.get("/api/v1/records")).status()).toBe(403);
+  if (process.env.MV_TEST_DB_PASSWORD) {
+    const privacy = (action: string) => request.post("/api/v1/patients/me/privacy", {
+      headers: patientHeaders, data: { action, password },
+    });
+    const queue = admin.locator("section").filter({
+      has: admin.getByRole("heading", { name: "Account deletion requests" }),
+    });
+    expect((await privacy("request-deletion")).status()).toBe(201);
+    await queue.getByRole("button", { name: "Refresh requests" }).click();
+    await expect(queue.getByText(health, { exact: false })).toBeVisible();
+    expect((await privacy("cancel-deletion")).status()).toBe(201);
+    await queue.getByRole("button", { name: "Refresh requests" }).click();
+    await expect(queue.getByText(health, { exact: false })).toHaveCount(0);
+  }
   async function review(status: string) {
     const row = admin.locator("details").filter({
       has: admin.locator("summary", { hasText: name + " · Pending" }),

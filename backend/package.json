@@ -4,6 +4,9 @@
   "scripts": {
     "dev": "tsx main.ts",
     "typecheck": "tsc --noEmit",
+    "db:migrate": "tsx migrate.ts",
+    "db:check": "tsx migrate.ts --check",
+    "test:security": "node --import tsx --test hardening.test.ts",
     "preflight": "tsx preflight.ts",
     "test:config": "node --import tsx --test production-config.test.ts",
     "test:push": "node --import tsx --test push.test.ts",
@@ -25,7 +28,6 @@
     "@nestjs/core": "^12.7.3",
     "@nestjs/platform-express": "^12.7.3",
     "@tesseract.js-data/eng": "^1.0.0",
-    "embedded-postgres": "^19.0.0-beta.20",
     "google-auth-library": "^11.4.1",
     "nodemailer": "^10.6.8",
     "otpauth": "^9.6.0",
@@ -44,6 +46,8 @@
     "@types/nodemailer": "^8.0.2",
     "@types/pg": "^8.23.1",
     "@types/qrcode": "^1.5.6",
+    "embedded-postgres": "^19.0.0-beta.20",
+    "exit-hook": "^5.1.0",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2"
   },

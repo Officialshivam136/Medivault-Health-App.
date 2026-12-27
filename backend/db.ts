@@ -1,12 +1,20 @@
-import EmbeddedPostgres from "embedded-postgres";
+import { validateDatabase } from "./production-config.js";
 import pg from "pg";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 export async function connect() {
-  if (process.env.DATABASE_URL)
-    return new pg.Pool({ connectionString: process.env.DATABASE_URL });
+  if (process.env.DATABASE_URL) {
+    if (process.env.NODE_ENV === "production") validateDatabase(process.env.DATABASE_URL);
+    const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL,
+      connectionTimeoutMillis: 5000, statement_timeout: 60000, idle_in_transaction_session_timeout: 90000 });
+    pool.on("error", () => console.error(JSON.stringify({ event:"database_connection_error" })));
+    return pool;
+  }
   if (process.env.NODE_ENV === "production")
     throw Error("DATABASE_URL required");
+  if (process.env.NODE_ENV === "test" && process.env.MV_TEST_DB_PASSWORD)
+    return new pg.Pool({host:"127.0.0.1",port:process.env.MV_MOBILE_TEST === "1" ? 55438 : 55439,user:"postgres",database:"postgres",password:process.env.MV_TEST_DB_PASSWORD});
+  const {default: EmbeddedPostgres} = await import("embedded-postgres");
   mkdirSync(".local", { recursive: true });
   if (!existsSync(".local/key"))
     writeFileSync(".local/key", randomBytes(32).toString("hex"), {

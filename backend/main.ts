@@ -80,7 +80,9 @@ import { NestFactory } from "@nestjs/core";
 import type { Request, Response } from "express";
 import { randomBytes, randomInt, createHash, createHmac, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
-import { readFileSync } from "node:fs";
+import { migrate } from "./migrations.js";
+import { managePrivacy } from "./privacy.js";
+import { protect, limit, failedLogin, cleanup } from "./security.js";
 import { z } from "zod";
 import { emailVerificationEnabled, sendEmailCode } from "./email-verification.js";
 import { connect } from "./db.js";
@@ -99,7 +101,7 @@ await initializeStore();
 const db = await connect();
 if (process.env.NODE_ENV === "production" && !emailVerificationEnabled())
   throw Error("Gmail verification credentials required in production.");
-await db.query(readFileSync(new URL("./schema.sql", import.meta.url), "utf8"));
+await migrate(db, process.env.NODE_ENV === "production");
 const derive = promisify(scrypt);
 const digest = (s: string) => createHash("sha256").update(s).digest("hex");
 const categories = z.enum([
@@ -122,7 +124,7 @@ async function requireEmailProof(email?: string, proof?: string) {
   if (!emailVerificationEnabled()) return;
   if (!email || !proof || !/^[a-f0-9]{64}$/.test(proof))
     throw new ForbiddenException("Verify your email first.");
-  const q = await db.query("select 1 from email_verifications where email=$1 and proof_hash=$2 and expires>now()", [email, emailHash(proof)]);
+  const q = await db.query("delete from email_verifications where email=$1 and proof_hash=$2 and expires>now()", [email, emailHash(proof)]);
   if (!q.rowCount) throw new ForbiddenException("Email verification expired. Request a new code.");
 }
 const token = (r: Request) =>
@@ -141,16 +143,8 @@ async function actor(r: Request, role?: string) {
     throw new ForbiddenException();
   return a;
 }
-const attempts = new Map<string, { count: number; until: number }>();
-function throttle(r: Request) {
-  const key = r.ip || "local",
-    now = Date.now();
-  const a = attempts.get(key);
-  if (!a || a.until < now) {
-    attempts.set(key, { count: 1, until: now + 60000 });
-    return;
-  }
-  if (++a.count > 20) throw new HttpException("Try again in a minute", 429);
+async function throttle(r: Request) {
+  await limit(db, r.ip || "local", process.env.NODE_ENV === "test" ? 120 : 20);
 }
 async function session(id: string, r: Request, res: Response) {
   const secret = randomBytes(32).toString("hex");
@@ -175,8 +169,15 @@ const recordCols =
   "id,title,category,provider,date::text,note,source,filename,mime,clinical,revision";
 @Controller()
 class Api {
+  @Get("health/live") live() {
+    return { status: "ok" };
+  }
   @Get("health") async health() {
-    await db.query("select 1");
+    try {
+      await db.query("select 1 from schema_migrations limit 1");
+    } catch {
+      throw new HttpException("Database unavailable", 503);
+    }
     return { status: "ok" };
   }
   @Get("auth/email/config") emailConfig() {
@@ -184,7 +185,7 @@ class Api {
   }
 
   @Post("auth/email/start") async startEmail(@Req() r: Request, @Body() body: unknown) {
-    throttle(r);
+    await throttle(r);
     if (!emailVerificationEnabled())
       throw new HttpException("Email verification is unavailable.", 503);
     const { email } = z.object({ email: emailAddress }).strict().parse(body);
@@ -196,13 +197,16 @@ class Api {
   }
 
   @Post("auth/email/verify") async verifyEmail(@Req() r: Request, @Body() body: unknown) {
-    throttle(r);
+    await throttle(r);
     const { email, code } = z.object({ email: emailAddress, code: z.string().regex(/^\d{6}$/) }).strict().parse(body);
-    const q = await db.query("update email_verifications set attempts=attempts+1 where email=$1 and expires>now() and attempts<5 returning code_hash", [email]);
-    if (!q.rowCount || q.rows[0].code_hash !== emailHash(code))
-      throw new UnauthorizedException("Invalid or expired verification code.");
     const proof = randomBytes(32).toString("hex");
-    await db.query("update email_verifications set proof_hash=$2 where email=$1", [email, emailHash(proof)]);
+    const q = await db.query(
+      `update email_verifications set attempts=attempts+1,
+        proof_hash=case when code_hash=$2 then $3 else null end
+       where email=$1 and expires>now() and attempts<5 and proof_hash is null returning proof_hash`,
+      [email, emailHash(code), emailHash(proof)]);
+    if (!q.rows[0]?.proof_hash)
+      throw new UnauthorizedException("Invalid or expired verification code.");
     return { verification_token: proof, expires_in: 600 };
   }
 
@@ -210,7 +214,7 @@ class Api {
     @Req() r: Request,
     @Body() body: unknown,
   ) {
-    throttle(r);
+    await throttle(r);
     if (!emailVerificationEnabled())
       throw new HttpException("Email verification is unavailable.", 503);
     const b = z.object({
@@ -252,7 +256,7 @@ class Api {
     @Res({ passthrough: true }) res: Response,
     @Body() body: unknown,
   ) {
-    throttle(r);
+    await throttle(r);
     const b = credentials.extend({ name: label, email: emailAddress.optional(), verification_token: z.string().optional() }).strict().parse(body),
       salt = randomBytes(16).toString("hex"),
       hash = (await derive(b.password, salt, 64)) as Buffer;
@@ -262,7 +266,6 @@ class Api {
       [b.name, b.phone, salt + ":" + hash.toString("hex"), b.email || null, emailVerificationEnabled() ? new Date() : null],
     );
     if (!result.rowCount) throw new ConflictException("Account unavailable");
-    if (b.email) await db.query("delete from email_verifications where email=$1", [b.email]);
     return session(result.rows[0].id, r, res);
   }
 
@@ -271,7 +274,7 @@ class Api {
     @Res({ passthrough: true }) res: Response,
     @Body() body: unknown,
   ) {
-    throttle(r);
+    await throttle(r);
     const b = credentials
         .extend({ name: label, application: profile, email: emailAddress.optional(), verification_token: z.string().optional() })
         .strict()
@@ -286,9 +289,6 @@ class Api {
       email: b.email,
       emailVerified: emailVerificationEnabled(),
     });
-    if (b.email) {
-      await db.query("delete from email_verifications where email=$1", [b.email]);
-    }
     return session(a.doctor, r, res);
   }
   @Get("doctors/application") async ownApplication(@Req() r: Request) {
@@ -375,7 +375,7 @@ class Api {
     @Res({ passthrough: true }) res: Response,
     @Body() body: unknown,
   ) {
-    throttle(r);
+    await throttle(r);
     const b = credentials
       .extend({ code: z.string().max(6).optional() })
       .parse(body);
@@ -396,10 +396,7 @@ class Api {
     );
     const candidate = (await derive(b.password, salt, 64)) as Buffer;
     if (!timingSafeEqual(candidate, Buffer.from(hash, "hex")) || !a) {
-      await db.query(
-        "insert into auth_login_attempts(phone,failures,blocked_until) values($1,1,null) on conflict(phone) do update set failures=case when auth_login_attempts.blocked_until<now() then 1 else auth_login_attempts.failures+1 end,blocked_until=case when auth_login_attempts.blocked_until<now() then null when auth_login_attempts.failures>=9 then now()+interval '5 minutes' else null end",
-        [b.phone],
-      );
+      await failedLogin(db,b.phone);
       throw new UnauthorizedException("Invalid credentials");
     }
     if (a.role === "admin") {
@@ -413,8 +410,10 @@ class Api {
             [a.id, step],
           )
         ).rowCount
-      )
+      ) {
+        await failedLogin(db,b.phone);
         throw new UnauthorizedException("Enter a fresh authenticator code");
+      }
     }
     await db.query("delete from auth_login_attempts where phone=$1", [b.phone]);
     return session(a.id, r, res);
@@ -429,6 +428,22 @@ class Api {
   }
   @Get("me") me(@Req() r: Request) {
     return actor(r);
+  }
+  @Get("patients/me/privacy") async privacyStatus(@Req() r: Request) {
+    const a=await actor(r,"patient");
+    const row=await db.query("select requested_at from account_closures where patient=$1 and cancelled_at is null",[a.id]);
+    return { deletion_requested_at: row.rows[0]?.requested_at ?? null };
+  }
+  @Post("patients/me/privacy") async privacy(@Req() r: Request, @Body() body: unknown, @Res({passthrough:true}) res:Response) {
+    const a=await actor(r,"patient");
+    await throttle(r);
+    const result=await managePrivacy(db,a.id,body);
+    if ((body as { action:string }).action === "logout-all") res.clearCookie("mv_session",{path:"/"});
+    return result;
+  }
+  @Get("admin/deletion-requests") async closureRequests(@Req() r: Request) {
+    await actor(r,"admin");
+    return (await db.query("select c.id,a.health_id,c.requested_at from account_closures c join accounts a on a.id=c.patient where cancelled_at is null order by requested_at")).rows;
   }
 
   @Get("appointments") async schedule(@Req() r: Request) {
@@ -515,7 +530,7 @@ class Api {
   }
   @Post("family") async familyAdd(@Req() r: Request,@Body() body: unknown) {
     const patient=await actor(r,"patient");
-    throttle(r);
+    await throttle(r);
     return tools.addFamily(db,patient.id,body);
   }
   @Post("family/:id/decision") async familyDecision(@Req() r: Request,@Param("id") id:string,@Body() body: unknown) {
@@ -538,7 +553,8 @@ class Api {
     await db.query("delete from emergency_cards where patient=$1",[(await actor(r,"patient")).id]);
     return {revoked:true};
   }
-  @Post("emergency/view") async openEmergency(@Body() body: unknown) {
+  @Post("emergency/view") async openEmergency(@Req() r: Request, @Body() body: unknown) {
+    await throttle(r);
     return tools.scanEmergency(db,body);
   }
   @Post("records/:id/summary") async summarize(@Req() r: Request,@Param("id") id:string) {
@@ -1356,22 +1372,11 @@ const app = await NestFactory.create<NestExpressApplication>(App, {
   logger: ["warn", "error"],
   rawBody: true,
 });
+app.disable("x-powered-by");
+app.set("trust proxy", Number(process.env.TRUST_PROXY_HOPS || 0));
+app.use(protect);
 app.useBodyParser("json", { limit: "3mb" });
 app.setGlobalPrefix("api/v1");
-app.use((r: Request, res: Response, next: () => void) => {
-  res.setHeader("Cache-Control", "no-store");
-  res.setHeader("X-Content-Type-Options", "nosniff");
-  res.setHeader("X-Frame-Options", "DENY");
-  res.setHeader("Referrer-Policy", "no-referrer");
-  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
-  if (process.env.NODE_ENV === "production")
-    res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
-  if (r.method === "POST" && !r.is("application/json")) {
-    res.status(415).end();
-    return;
-  }
-  next();
-});
 app.useGlobalFilters({
   catch(e: unknown, host: any) {
     const res = host.switchToHttp().getResponse();
@@ -1387,7 +1392,7 @@ app.useGlobalFilters({
         e instanceof z.ZodError
           ? "Invalid input"
           : e instanceof HttpException
-            ? e.message
+            ? (e.getStatus() === 404 ? "Not found" : e.message)
             : "Server error",
     });
   },
@@ -1397,11 +1402,32 @@ await app.listen(
   process.env.HOST || (process.env.NODE_ENV === "production" ? "0.0.0.0" : "127.0.0.1"),
 );
 
-const bill = () =>
-  runBilling(db).catch(() => console.error("Clinic billing job failed"));
-void bill();
-setInterval(bill, 60000).unref();
-startPush(db, pushProject);
-const prepareReminders = () => tools.scheduleMedicines(db).catch(() => console.error("Medicine scheduling failed"));
-void prepareReminders();
-setInterval(prepareReminders, 3600000).unref();
+const jobs = new Set<Promise<unknown>>();
+const timers = new Set<NodeJS.Timeout>();
+function job(name:string, period:number, fn:()=>Promise<unknown>) {
+  let active=false;
+  const run=()=>{
+    if(active) return;
+    active=true;
+    const task=fn().catch(()=>console.error(JSON.stringify({ event:"job_failed", job:name })))
+      .finally(()=>{active=false; jobs.delete(task);});
+    jobs.add(task);
+  };
+  run();
+  timers.add(setInterval(run,period).unref());
+}
+job("billing",60000,()=>runBilling(db));
+job("medications",3600000,()=>tools.scheduleMedicines(db));
+job("cleanup",900000,()=>cleanup(db));
+const stopPush=startPush(db,pushProject);
+let stopping=false;
+async function stop() {
+  if(stopping) return;
+  stopping=true;
+  for(const timer of timers) clearInterval(timer);
+  stopPush?.();
+  await app.close();
+  await Promise.allSettled(jobs);
+  await db.end();
+}
+for(const signal of ["SIGTERM","SIGINT"]) process.once(signal,()=>void stop());

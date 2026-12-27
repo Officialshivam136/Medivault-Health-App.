@@ -1,0 +1,84 @@
+name: medivault
+x-restricted: &restricted
+  read_only: true
+  init: true
+  tmpfs:
+    - /tmp:size=128m,mode=1777
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 180
+  logging:
+    driver: local
+    options: {max-size: 10m, max-file: "3"}
+
+services:
+  migrate:
+    <<: *restricted
+    image: ${MV_API_IMAGE:-medivault-api:local}
+    build: ./backend
+    env_file: ["${MV_PRIVATE_DIR:-./ops/private}/migrate.env"]
+    environment:
+      NODE_ENV: production
+    command: ["node", "dist/migrate.js"]
+    healthcheck: {disable: true}
+    restart: "no"
+  api:
+    <<: *restricted
+    image: ${MV_API_IMAGE:-medivault-api:local}
+    build: ./backend
+    env_file: ["${MV_PRIVATE_DIR:-./ops/private}/api.env"]
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: "43189"
+      PUBLIC_WEB_ORIGIN: https://${MV_DOMAIN:?Specify the public hostname}
+      TRUST_PROXY_HOPS: "1"
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    restart: unless-stopped
+    stop_grace_period: 45s
+  web:
+    <<: *restricted
+    image: ${MV_WEB_IMAGE:-medivault-web:local}
+    build: .
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+      - /app/apps/patient_web/.next/cache:size=128m,uid=1000,gid=1000
+    restart: unless-stopped
+  edge:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      MV_DOMAIN: ${MV_DOMAIN:?Specify the public hostname}
+    ports:
+      - "${MV_LISTEN:-0.0.0.0}:${MV_HTTP_PORT:-80}:80"
+      - "${MV_LISTEN:-0.0.0.0}:${MV_HTTPS_PORT:-443}:443"
+    volumes:
+      - ./ops/Caddyfile:/etc/caddy/Caddyfile:ro
+      - edge_data:/data
+      - edge_config:/config
+    depends_on:
+      web: {condition: service_healthy}
+      api: {condition: service_healthy}
+    security_opt: ["no-new-privileges:true"]
+  backup:
+    <<: *restricted
+    image: ${MV_BACKUP_IMAGE:-medivault-backup:local}
+    build: ./ops/backup
+    restart: unless-stopped
+    env_file: ["${MV_PRIVATE_DIR:-./ops/private}/backup.env"]
+    volumes:
+      - backups:/backups
+    healthcheck:
+      test: ["CMD","vault-backup","health"]
+      interval: 1m
+      timeout: 10s
+      start_period: 10m
+      retries: 2
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+
+volumes:
+  backups:
+  edge_data:
+  edge_config:

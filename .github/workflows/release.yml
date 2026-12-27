@@ -1,0 +1,139 @@
+name: Validate and release MediVault
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: medivault-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  web-api:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            backend/package-lock.json
+      - run: npm ci
+      - run: npm --prefix backend ci
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npm --prefix backend audit --omit=dev --audit-level=high
+      - run: npm run lint && npm run typecheck && npm --prefix backend run typecheck
+      - run: npm test
+      - run: npx playwright install --with-deps chromium
+      - run: npm run verify
+
+  flutter:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with: {node-version: 24}
+      - uses: subosito/flutter-action@835556bdbcaad4a6dc140fd68af2662b10a53df4 # v2
+        with: {channel: stable, cache: true}
+      - run: npm --prefix backend ci
+      - working-directory: apps/patient_mobile
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter analyze --no-pub
+          flutter test --no-pub
+      - run: npm run verify:mobile
+
+  containers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with: {persist-credentials: false}
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with: {node-version: 24}
+      - run: npm run verify:docker
+      - name: Save tested images for release
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        run: docker save medivault-api:local medivault-web:local medivault-backup:local | gzip -1 > images.tar.gz
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: tested-images
+          path: images.tar.gz
+          compression-level: 0
+          retention-days: 1
+
+  publish:
+    needs: [web-api, flutter, containers]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+    outputs:
+      api: ${{ steps.push.outputs.api }}
+      web: ${{ steps.push.outputs.web }}
+      backup: ${{ steps.push.outputs.backup }}
+    steps:
+      - name: Load the images that passed recovery and HTTPS tests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" -n tested-images
+          docker load -i images.tar.gz
+      - name: Publish immutable image references
+        id: push
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for component in api web backup; do
+            image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/medivault-$component"
+            docker tag "medivault-$component:local" "$image:$GITHUB_SHA"
+            docker push "$image:$GITHUB_SHA"
+            digest=$(docker image inspect "$image:$GITHUB_SHA" --format '{{range .RepoDigests}}{{println .}}{{end}}' | grep -F "$image@sha256:" | head -1)
+            test -n "$digest"
+            echo "$component=$digest" >> "$GITHUB_OUTPUT"
+            echo "MV_${component^^}_IMAGE=$digest" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+  deploy:
+    needs: publish
+    if: vars.MV_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    environment: production
+    timeout-minutes: 20
+    concurrency: medivault-production
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with: {persist-credentials: false}
+      - name: Deploy tested digests to the provisioned host
+        env:
+          SSH_KEY: ${{ secrets.MV_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.MV_KNOWN_HOSTS }}
+          HOST: ${{ secrets.MV_SSH_TARGET }}
+          MV_API_IMAGE: ${{ needs.publish.outputs.api }}
+          MV_WEB_IMAGE: ${{ needs.publish.outputs.web }}
+          MV_BACKUP_IMAGE: ${{ needs.publish.outputs.backup }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          [[ "$HOST" =~ ^[a-z_][a-z0-9_-]*@[a-zA-Z0-9.-]+$ ]]
+          printf 'MV_API_IMAGE=%s\nMV_WEB_IMAGE=%s\nMV_BACKUP_IMAGE=%s\n' "$MV_API_IMAGE" "$MV_WEB_IMAGE" "$MV_BACKUP_IMAGE" > release.env
+          tar -cf - compose.yaml ops/Caddyfile ops/release.sh release.env | ssh -o BatchMode=yes -o StrictHostKeyChecking=yes "$HOST" "set -eu; cd /opt/medivault; mkdir -p releases/$GITHUB_RUN_ID; cd releases/$GITHUB_RUN_ID; tar -xf -; sh ops/release.sh"

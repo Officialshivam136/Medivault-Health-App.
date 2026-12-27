@@ -1,10 +1,21 @@
 node_modules
 .next
+.next-verify
 *.tsbuildinfo
 playwright-report
 test-results
 backend/.local/
 backend/dist/
+*.env
+*.dump
+*.dump.age
+*.agekey
+*.sql.gz
+ops/private/
+release.env
+ops/private-test-*/
+backups/
+*.log
 
 # Local credentials and signing material
 .env

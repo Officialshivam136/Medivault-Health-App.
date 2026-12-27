@@ -1,5 +1,7 @@
 # MediVault
 
+[![Validate and release MediVault](https://github.com/Officialshivam136/Medivault-Health-App./actions/workflows/release.yml/badge.svg?branch=main&event=push)](https://github.com/Officialshivam136/Medivault-Health-App./actions/workflows/release.yml)
+
 MediVault lets patients keep their health records in one place, choose what a doctor can see, and book care from the web or their phone. Verified clinicians can manage appointments and issue structured prescriptions. Administrators manage clinician verification, clinics, and subscription billing.
 
 **[Open the patient demo](https://medivault-preview.pages.dev/demo/)** · [Quick start](#quick-start) · [Try the workflow](#try-the-workflow) · [Patient tools](#more-patient-tools) · [Flutter apps](#3-run-the-flutter-apps) · [API reference](docs/API.md) · [Verify locally](#verify-locally) · [Deployment status](#deployment-status)
@@ -13,6 +15,7 @@ The public preview uses sample data. For sign-in, shared appointments, and the n
 | Workspace | Features |
 | --- | --- |
 | **Patient wallet** | Upload reports and prescriptions, search and filter records on the web, and track medications, allergies, and conditions. Review access history and approve, deny, or revoke requests. |
+| **Data and privacy** | Export wallet data, sign out across devices, or submit and withdraw an account deletion request from the web profile. |
 | **Family** | Maintain separate journals for dependents or request a 30-day, read-only overview from an adult patient. Either person can end the connection. |
 | **Emergency card** | Choose which details to share through an expiring QR code and revoke it from the wallet. Anyone with the link can open it until it expires or is revoked. |
 | **Report highlights** | Select key passages from searchable PDFs, English report images, and record notes on the API server. Compare the excerpts against the original. |
@@ -48,7 +51,7 @@ Uploaded reports, prescriptions, and clinician credentials are encrypted before 
 
 ## Quick start
 
-Install Git, Node.js 22+, and npm. For mobile development, use a Flutter SDK that includes Dart 3.14 or later in the 3.x series and the SDK for your target device. The local API can launch embedded PostgreSQL or connect to an existing development database.
+Use Git, Node.js 24 and npm to match CI. For mobile development, use a Flutter SDK that includes Dart 3.14 or later in the 3.x series and the SDK for your target device. The local API can launch embedded PostgreSQL or connect to an existing development database.
 
 ### 1. Clone and install
 
@@ -124,6 +127,8 @@ Both Android apps can be installed on one device. The [mobile setup guide](apps/
 
 See the [patient API routes](docs/API.md#family-medicines-and-emergency-access) for request fields, response details, and access rules.
 
+In the web app, open **Profile → Data and privacy** and confirm your current password. **Download wallet** saves a JSON copy of your records, profile, medicines, consent history and appointments. Download original attachments separately from **Records**. **Sign out everywhere** ends active sessions and removes registered push devices. **Request account deletion** sends a request to the administrator for review. You can withdraw it while your account remains active.
+
 - Open **Family** on the web overview or **Family & emergency** in Flutter. A dependent journal contains separate dated entries for visits, medicines, and reports. An adult must approve a request before you can see their record titles, dates, categories, and current medication details. Files and clinical notes stay private.
 - Open **Emergency QR** to select a contact or profile fields. Save the code when it appears. The card contains a snapshot, so replace it after profile changes. Anyone with the code can view those details until expiry, replacement, or revocation. The default link opens on the development computer. For [cross-device scans](docs/OPERATIONS.md#emergency-cards), set the backend's `PUBLIC_WEB_ORIGIN` to the HTTPS website serving the same API.
 - In **Medications**, add up to six daily reminder times in IST to a current medicine. Moving it to previous clears the schedule. Alerts expire after one hour. Check the reminder preference in the bell.
@@ -153,8 +158,21 @@ The web and Flutter inboxes work without Firebase. On a configured Android or iO
 | [`docs/API.md`](docs/API.md) | Versioned API contracts, authorization, and billing lifecycle |
 | [`docs/OPERATIONS.md`](docs/OPERATIONS.md) | Account provisioning, document recovery, clinic billing, and GST setup |
 | [`docs/PUSH.md`](docs/PUSH.md) | Background delivery, local testing, Firebase, and APNs |
+| [`docs/RELEASE.md`](docs/RELEASE.md) | Host configuration, protected releases, backup rotation and recovery drills |
+| [`ops/`](ops) | Caddy HTTPS configuration, encrypted PostgreSQL backups, deployment script and Docker test fixtures |
+| [`.github/workflows/release.yml`](.github/workflows/release.yml) | Continuous integration, image publishing and optional production deployment |
 
 ## Verify locally
+
+For an isolated run, install dependencies as described above. Use Node 24, Flutter with Dart 3.14+, PowerShell 7, and a Docker engine configured for Linux containers. Run the following commands separately on machines with limited memory.
+
+| Command | Coverage |
+| --- | --- |
+| `npm run verify` | Fresh PostgreSQL, migrations, NestJS, backend tests, production Next.js build and Playwright including simulated billing, refunds and GST |
+| `npm run verify:mobile` | Flutter patient and doctor workflows, care tools and simulated push against an isolated backend |
+| `npm run verify:docker` | HTTPS reverse proxy, production containers, database TLS, separate roles, email challenge replay, session controls, encrypted backup and restore |
+
+Install Chromium with `npx playwright install chromium` or set `PLAYWRIGHT_CHANNEL=chrome` if Chrome is already installed. See the [release and recovery guide](docs/RELEASE.md) for ports, test fixtures and recovery instructions.
 
 From the repository root, keep the development API running with embedded PostgreSQL for the recovery and push tests.
 
@@ -214,6 +232,16 @@ Copy-Item build/app/outputs/flutter-apk/app-debug.apk build/medivault-doctor-deb
 ```
 
 ## Deployment status
+
+Follow [GitHub Actions](https://github.com/Officialshivam136/Medivault-Health-App./actions/workflows/release.yml) for the latest results. The [release guide](docs/RELEASE.md) covers environment protection, private configuration, monitoring, rollback and encrypted database recovery.
+
+| Trigger | What runs |
+| --- | --- |
+| Pull request, push to `main`, or manual validation | Three checks cover the web and API, Flutter, and Docker HTTPS with database recovery. |
+| Push of a `v*` tag | After all checks pass, GitHub publishes the tested web, API and backup images to GHCR. |
+| Protected production deployment | Requires a version release, a provisioned host, deployment secrets and `MV_DEPLOY_ENABLED=true`. |
+
+Production uses a separate migration owner, restricted runtime and backup accounts, and verified TLS for PostgreSQL. The backup worker encrypts a daily snapshot using an age public key. Store the recovery identity separately and arrange off-host copies of the snapshots and the [document archive](docs/OPERATIONS.md#migration-and-recovery).
 
 The [Cloudflare Pages preview](https://medivault-preview.pages.dev/demo/) shows the sample wallet. The authenticated MVP runs locally. Review the [pilot checklist](docs/MVP_STATUS.md#remaining-before-a-real-pilot) before hosting it with real data.
 

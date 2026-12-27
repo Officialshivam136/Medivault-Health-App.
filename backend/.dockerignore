@@ -1,6 +1,10 @@
-node_modules
-.local
-dist
-*.env
-.env*
+**
+!package.json
+!package-lock.json
+!tsconfig.json
+!*.ts
+!schema.sql
+!migrations/*.sql
 *.test.ts
+billing-test-fixture.ts
+check-mobile-push.ts

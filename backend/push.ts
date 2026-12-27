@@ -188,5 +188,6 @@ export function startPush(db:Pool, project?:string) {
     finally { active = false; }
   };
   void run();
-  setInterval(run,local ? 500 : 10000).unref();
+  const timer=setInterval(run,local ? 500 : 10000).unref();
+  return () => clearInterval(timer);
 }

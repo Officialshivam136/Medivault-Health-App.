@@ -4,7 +4,11 @@ Base path /api/v1. Send JSON request bodies with Content-Type application/json. 
 
 |Method and path|Input|Result|
 |---|---|---|
-|POST /auth/register|name, phone, password|Patient session|
+|GET /health/live, GET /health|Public|Process liveness and database readiness respectively|
+|GET /patients/me/privacy|Patient session|deletion_requested_at or null|
+|POST /patients/me/privacy|Patient session, current password in `password`, `action` of `export`, `logout-all`, `request-deletion` or `cancel-deletion`|Wallet JSON or acknowledgement. All actions are audited. Logout removes sessions and push registrations. Deletion requests await manual review.|
+|GET /admin/deletion-requests|Administrator session|Open request IDs, Health IDs and submission timestamps|
+|POST /auth/register|name, phone, password, email and verification_token when email verification is enabled|Patient session|
 |POST /auth/login|phone, password|Patient or clinician session|
 |POST /auth/logout|Empty object|Session invalidated|
 |GET /me|Session|id, health_id, name, role, verified, clinic|

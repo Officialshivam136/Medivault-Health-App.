@@ -30,8 +30,8 @@ test("patients book, reschedule and follow up with a verified doctor through the
       !baseURL || !["localhost", "127.0.0.1"].includes(new URL(baseURL).hostname))
     throw Error("Use the embedded local development database for appointments.");
   const db = new Pool({
-    host: "127.0.0.1", port: 55432, database: "postgres", user: "postgres",
-    password: readFileSync("backend/.local/key", "utf8"),
+    host: "127.0.0.1", port: process.env.MV_TEST_DB_PASSWORD ? 55439 : 55432, database: "postgres", user: "postgres",
+    password: process.env.MV_TEST_DB_PASSWORD || readFileSync("backend/.local/key", "utf8"),
   });
   // Seed synthetic users directly so this workflow never sends a verification email.
   const tag = randomBytes(4).toString("hex");

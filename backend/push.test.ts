@@ -40,7 +40,8 @@ test("HTTP v1 targets the FID without leaking clinical or patient data and honor
 test("PostgreSQL dispatch handles scheduling, identity changes, concurrent workers and retries", async () => {
   if (process.env.NODE_ENV==="production" || process.env.DATABASE_URL) throw Error("Use embedded PostgreSQL only");
   const schema = "push_test_"+randomBytes(8).toString("hex");
-  const config = {host:"127.0.0.1",port:55432,user:"postgres",database:"postgres",password:readFileSync(".local/key","utf8")};
+  const testKey=process.env.MV_TEST_DB_PASSWORD;
+  const config = {host:"127.0.0.1",port:testKey?55439:55432,user:"postgres",database:"postgres",password:testKey||readFileSync(".local/key","utf8")};
   const admin = new Pool(config);
   await admin.query("create schema "+schema);
   const db = new Pool({...config,options:"-c search_path="+schema});

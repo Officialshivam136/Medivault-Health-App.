@@ -4,7 +4,8 @@ import { validateProductionConfig } from "./production-config.js";
 
 const valid = {
   NODE_ENV: "production",
-  DATABASE_URL: "postgres://example.invalid/medivault",
+  PUBLIC_WEB_ORIGIN: "https://medivault.example.invalid",
+  DATABASE_URL: "postgres://example.invalid/medivault?sslmode=verify-full",
   GMAIL_SMTP_USER: "sender@example.invalid",
   GMAIL_SMTP_APP_PASSWORD: "app-password-for-test-only",
   ADMIN_MFA_KEY: "a".repeat(32),
@@ -28,12 +29,33 @@ test("production rejects mock providers and partial credentials", () => {
   assert.throws(() => validateProductionConfig({ ...valid, PUSH_PROVIDER: "fcm" }), /FIREBASE_PROJECT_ID/);
   assert.throws(() => validateProductionConfig({ ...valid, PAYMENT_MODE: "mock" }), /Mock/);
   assert.throws(() => validateProductionConfig({ ...valid, IRP_MODE: "mock" }), /Mock/);
-  assert.throws(() => validateProductionConfig({ ...valid, RAZORPAY_KEY_ID: "rzp_test_example" }), /Razorpay/);
+  assert.throws(
+    () => validateProductionConfig({ ...valid, RAZORPAY_KEY_ID: "rzp_test_example" }),
+    /Razorpay/,
+  );
   assert.throws(() => validateProductionConfig({ ...valid, IRP_MODE: "sandbox" }), /IRP token/);
 });
 
 test("complete production configuration passes", () => {
   assert.doesNotThrow(() => validateProductionConfig(valid));
+  for (const url of ["http://example.org", "https://example.org/path", "https://user@example.org"])
+    assert.throws(() => validateProductionConfig({ ...valid, PUBLIC_WEB_ORIGIN: url }), /PUBLIC_WEB_ORIGIN/);
+  for (const url of [
+    "postgres://db/mv",
+    "postgres://db/mv?sslmode=disable",
+    "postgres://db/mv?sslmode=verify-full&ssl=false",
+  ])
+    assert.throws(() => validateProductionConfig({ ...valid, DATABASE_URL: url }), /DATABASE_URL/);
+  assert.throws(
+    () =>
+      validateProductionConfig({
+        ...valid,
+        RAZORPAY_KEY_ID: "rzp_test_bad",
+        RAZORPAY_KEY_SECRET: "test",
+        RAZORPAY_WEBHOOK_SECRET: "test",
+      }),
+    /live key/,
+  );
 });
 
 test("production requires a private store, encryption key and scanner", () => {

@@ -29,10 +29,10 @@ test("patient family consent, reminder scheduling, report highlights and limited
     throw Error("Only test the local API with embedded PostgreSQL.");
   const db = new Pool({
     host: "127.0.0.1",
-    port: 55432,
+    port: process.env.MV_TEST_DB_PASSWORD ? 55439 : 55432,
     user: "postgres",
     database: "postgres",
-    password: readFileSync("backend/.local/key", "utf8"),
+    password: process.env.MV_TEST_DB_PASSWORD || readFileSync("backend/.local/key", "utf8"),
   });
   const password = randomBytes(18).toString("hex");
   async function person() {

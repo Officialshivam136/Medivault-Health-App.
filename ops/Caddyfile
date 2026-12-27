@@ -1,0 +1,17 @@
+{$MV_DOMAIN} {
+  header {
+    Strict-Transport-Security "max-age=31536000"
+    -Server
+  }
+  request_body {
+    max_size 4MB
+  }
+  handle /api/* {
+    reverse_proxy api:43189 {
+      header_up X-Forwarded-For {remote_host}
+    }
+  }
+  handle {
+    reverse_proxy web:3000
+  }
+}

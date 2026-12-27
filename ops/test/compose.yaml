@@ -1,0 +1,48 @@
+# Only used by ops/smoke.mjs with a random project name and disposable volumes.
+services:
+  db:
+    image: medivault-test-postgres:local
+    build: ./ops/test
+    environment:
+      POSTGRES_PASSWORD: ${MV_TEST_PASSWORD:?}
+      POSTGRES_DB: medivault
+    volumes:
+      - certs:/certs
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD","pg_isready","-h","127.0.0.1","-U","postgres","-d","medivault"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  fixtures:
+    image: node:24-bookworm-slim
+    user: node
+    volumes:
+      - ./ops/test/storage.mjs:/storage.mjs:ro
+    command: ["node","/storage.mjs"]
+    networks:
+      default:
+        aliases: [synthetic-vault.fixtures]
+  migrate:
+    volumes: ["certs:/certs:ro"]
+    depends_on:
+      db: {condition: service_healthy}
+  api:
+    environment:
+      PUBLIC_WEB_ORIGIN: https://localhost:3443
+    volumes: ["certs:/certs:ro"]
+    depends_on:
+      fixtures: {condition: service_started}
+    healthcheck:
+      interval: 3s
+  web:
+    healthcheck:
+      interval: 3s
+  backup:
+    volumes:
+      - certs:/certs:ro
+    healthcheck:
+      interval: 3s
+volumes:
+  certs:
+  pgdata:

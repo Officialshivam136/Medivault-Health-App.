@@ -126,6 +126,8 @@ void patientFlow({bool headless = false}) {
       await tester.enterText(find.byKey(const Key('login-phone')), phone);
       await tester.enterText(find.byKey(const Key('login-password')), password);
       await tap(find.text(existing.isEmpty ? 'Create account' : 'Sign in'));
+      // The registration form also contains the patient's name while the API request is in flight.
+      await until(find.text('MediVault Health ID'));
       await until(find.text('Synthetic mobile patient'));
       final patientToken = (await storage.read(
         key: 'medivault_patient_session',

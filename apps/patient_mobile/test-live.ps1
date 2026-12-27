@@ -4,6 +4,9 @@ $mobile = $PSScriptRoot
 $backend = (Resolve-Path (Join-Path $mobile '../../backend')).Path
 if ($env:DATABASE_URL -or $env:NODE_ENV -eq 'production') { throw 'Only use the embedded development database.' }
 $origin = if ($TestPush) { 'http://127.0.0.1:43192' } else { 'http://127.0.0.1:43189' }
+if ($env:NODE_ENV -eq 'test' -and $env:MV_TEST_DB_PASSWORD) {
+    $origin = 'http://127.0.0.1:43197'
+}
 $verifiedEmail = (Invoke-RestMethod "$origin/api/v1/auth/email/config").required
 $env:DOCTOR_NAME = 'Synthetic mobile test clinician'
 $env:DOCTOR_CLINIC = 'Synthetic mobile test clinic'
@@ -12,9 +15,9 @@ $env:DOCTOR_PHONE = '82' + (Get-Random -Minimum 10000000 -Maximum 99999999)
 $env:DOCTOR_PASSWORD = [guid]::NewGuid().ToString('N')
 Push-Location $backend
 try {
-    npm.cmd run provision-doctor
+    node --import tsx provision-doctor.ts
     if ($LASTEXITCODE -ne 0) { throw 'Synthetic clinician provisioning failed.' }
-    if ($verifiedEmail -or $DoctorApp -or $PatientTools) {
+    if ($verifiedEmail -or $DoctorApp -or $PatientTools -or $TestPush) {
         # Keep live Gmail enabled. Only provision a synthetic test identity in embedded PostgreSQL.
         $env:TEST_PATIENT_PHONE = '81' + (Get-Random -Minimum 10000000 -Maximum 99999999)
         $env:TEST_PATIENT_PASSWORD = [guid]::NewGuid().ToString('N')
@@ -39,7 +42,7 @@ try {
     if ($TestPush) {
         $defines += '--dart-define=TEST_PUSH=true', "--dart-define=TEST_BACKEND_PATH=$backend"
     }
-    if ($verifiedEmail -or $DoctorApp -or $PatientTools) {
+    if ($verifiedEmail -or $DoctorApp -or $PatientTools -or $TestPush) {
         $defines += "--dart-define=TEST_PATIENT_PHONE=$env:TEST_PATIENT_PHONE", "--dart-define=TEST_PATIENT_PASSWORD=$env:TEST_PATIENT_PASSWORD"
     }
     if ($PatientTools) { flutter test test/live_tools_test.dart --dart-define=TEST_PATIENT_TOOLS=true --reporter expanded --dart-define=INTEGRATION_TEST_SHOULD_REPORT_RESULTS_TO_NATIVE=false @defines }

@@ -17,7 +17,7 @@ npm run verify:mobile
 npm run verify:docker
 ```
 
-Set `PLAYWRIGHT_CHANNEL=chrome` to use an installed Chrome. The web check builds into `.next-verify`, starts services on loopback ports 3098, 43198 and 55439, and runs the browser tests with synthetic payment links, signed webhooks, refunds and GST registration. The mobile check uses 43197 and 55438 and a simulated push worker. Both use temporary directories under `backend/.local` and close the test clusters on completion. Leave these ports unused.
+Set `PLAYWRIGHT_CHANNEL=chrome` to use an installed Chrome. The web check builds into `.next-verify`, starts services on loopback ports 3098, 43198 and 55439, and runs the browser tests with synthetic payment links, signed webhooks, refunds and GST registration. The mobile check uses 43197 and 55438 and a simulated push worker. Both create fresh test directories under `backend/.local` on Windows and the system temporary directory on Unix. They close the test clusters on completion. Leave these ports unused.
 
 On Windows, keep temporary files and the npm cache on the project drive by setting these variables in the current PowerShell session before running the commands. Docker Desktop manages its own disk image separately.
 

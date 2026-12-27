@@ -2,13 +2,16 @@ import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { once } from "node:events";
+import { tmpdir } from "node:os";
 import { resolve, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import EmbeddedPostgres from "embedded-postgres";
 import { gracefulExit } from "exit-hook";
 
 // A fresh cluster and document directory for every run. Never inherit provider settings.
-const root = resolve("backend/.local");
+// Chromium creates a Unix socket below TMPDIR. A nested Actions checkout
+// can exceed the socket path limit. Keep Windows test data on the project drive.
+const root = process.platform === "win32" ? resolve("backend/.local") : resolve(tmpdir());
 await mkdir(root, { recursive: true });
 const dir = await mkdtemp(join(root, "verification-"));
 const secret = () => randomBytes(32).toString("hex");
